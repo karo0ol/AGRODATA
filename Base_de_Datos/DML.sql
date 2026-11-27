@@ -444,3 +444,286 @@ INSERT INTO prospecto_seguimiento (id_seguimiento, id_prospecto, fecha, notas) V
   (5, 'f1000000-0000-4000-d000-000000000003', '2026-11-02', 'Documentos recibidos. Se convierte en cliente.'),
   (6, 'f1000000-0000-4000-d000-000000000004', '2026-11-09', 'Contacto por referido. Pendiente agendar visita.');
 
+-- -----------------------------------------------------------------------------
+-- 4. MÓDULO 3 | AGENDA Y REGISTRO DE VISITAS
+-- Aquí se guarda el historial de visitas y las actividades que debe realizar
+-- el RTC. También se relacionan los seguimientos con la visita que los originó.
+-- Los números de semana corresponden a la semana ISO de la fecha programada.
+-- -----------------------------------------------------------------------------
+
+-- Primero se registran las actividades iniciales, es decir, las que no vienen
+-- de una visita anterior y por eso tienen el campo de origen vacío.
+INSERT INTO actividad
+  (id_actividad, id_usuario, id_cliente, id_tipo_actividad, id_estado_actividad,
+   id_resultado_visita, id_actividad_origen, fecha_programada, semana_anio,
+   objetivo, notas, fecha_realizacion, fecha_actualizacion, hora_actualizacion)
+VALUES
+  ('a1000000-0000-4000-e000-000000000001', 1, 'c1000000-0000-4000-a000-000000000001', 1, 2, 2, NULL,
+   '2026-10-20', 43, 'Presentar fertilizante foliar calcio-boro',
+   'Piden muestra de 1 L para probar en bloque 4.', '2026-10-20', '2026-10-20', '17:30:00'),
+  ('a1000000-0000-4000-e000-000000000004', 1, 'c1000000-0000-4000-a000-000000000003', 1, 2, 3, NULL,
+   '2026-10-27', 44, 'Presentar Trichoderma para tomate',
+   'El agrónomo no estaba; necesita otra visita con el gerente.', '2026-10-27', '2026-10-27', '16:10:00'),
+  ('a1000000-0000-4000-e000-000000000006', 1, 'c1000000-0000-4000-a000-000000000005', 1, 2, 4, NULL,
+   '2026-11-05', 45, 'Revisar plan de fertilización de papa',
+   'Evaluando propuesta de NPK por volumen.', '2026-11-05', '2026-11-05', '15:30:00'),
+  ('a1000000-0000-4000-e000-000000000008', 1, 'c1000000-0000-4000-a000-000000000007', 1, 2, 5, NULL,
+   '2026-10-14', 42, 'Ofrecer suplemento mineral',
+   'Compraron en septiembre, pero desde octubre tienen contrato con otro proveedor hasta 2027.', '2026-10-14', '2026-10-14', '13:10:00'),
+  ('a1000000-0000-4000-e000-000000000009', 1, 'c1000000-0000-4000-a000-000000000009', 1, 2, 1, NULL,
+   '2026-11-10', 46, 'Planear compra de potasio para cosecha',
+   'Interés en 150 bultos de KCl; coordinar entrega.', '2026-11-10', '2026-11-10', '11:00:00'),
+  ('a1000000-0000-4000-e000-000000000011', 1, 'c1000000-0000-4000-a000-000000000008', 3, 1, NULL, NULL,
+   '2026-11-16', 47, 'Control a 3 meses del registro', NULL, NULL, '2026-08-16', '10:00:00'),
+  ('a1000000-0000-4000-e000-000000000012', 1, 'c1000000-0000-4000-a000-000000000008', 4, 1, NULL, NULL,
+   '2027-02-16', 7, 'Control a 6 meses del registro', NULL, NULL, '2026-08-16', '10:00:00'),
+  ('a1000000-0000-4000-e000-000000000013', 1, 'c1000000-0000-4000-a000-000000000012', 3, 1, NULL, NULL,
+   '2027-02-02', 5, 'Control a 3 meses del registro', NULL, NULL, '2026-11-02', '14:00:00'),
+  ('a1000000-0000-4000-e000-000000000014', 1, 'c1000000-0000-4000-a000-000000000012', 4, 1, NULL, NULL,
+   '2027-05-02', 17, 'Control a 6 meses del registro', NULL, NULL, '2026-11-02', '14:00:00'),
+  ('a1000000-0000-4000-e000-000000000015', 1, 'c1000000-0000-4000-a000-000000000006', 1, 3, NULL, NULL,
+   '2026-11-11', 46, 'Visita de rutina', 'Cancelada por lluvias en la vía.', NULL, '2026-11-11', '08:50:00'),
+  ('a1000000-0000-4000-e000-000000000016', 1, 'c1000000-0000-4000-a000-000000000002', 1, 2, 2, NULL,
+   '2026-11-12', 46, 'Presentar foliar calcio-boro para rosa',
+   'Piden muestra para probar en dos camas.', '2026-11-12', '2026-11-12', '17:05:00'),
+  ('a1000000-0000-4000-e000-000000000017', 1, 'c1000000-0000-4000-a000-000000000012', 1, 2, 1, NULL,
+   '2026-11-02', 45, 'Cierre de apertura como cliente',
+   'Interés en urea para distribución.', '2026-11-02', '2026-11-02', '14:55:00'),
+  ('a1000000-0000-4000-e000-000000000018', 1, 'c1000000-0000-4000-a000-000000000010', 2, 1, NULL, NULL,
+   '2026-11-09', 46, 'Seguimiento a conciliación de pago pendiente', NULL, NULL, '2026-11-02', '09:00:00'),
+  ('a1000000-0000-4000-e000-000000000019', 1, 'c1000000-0000-4000-a000-000000000004', 1, 1, NULL, NULL,
+   '2026-11-20', 47, 'Retomar contacto (sin visita en más de 30 días)', NULL, NULL, '2026-11-13', '09:00:00'),
+  -- Visita importada del Excel: el texto de "RESULTADO DE LA ACTIVIDAD" quedó como
+  -- nota y la visita no tiene un resultado de la lista (SYS-FR-089).
+  ('a1000000-0000-4000-e000-000000000022', 1, 'c1000000-0000-4000-a000-000000000002', 1, 2, NULL, NULL,
+   '2026-10-28', 44, 'Visita importada del Excel',
+   'Quedaron de definir el pedido de diciembre.', '2026-10-28', '2026-11-01', '08:20:00');
+
+-- Después se agregan los seguimientos que se programaron como resultado de
+-- una visita anterior. Por eso se relacionan mediante id_actividad_origen.
+INSERT INTO actividad
+  (id_actividad, id_usuario, id_cliente, id_tipo_actividad, id_estado_actividad,
+   id_resultado_visita, id_actividad_origen, fecha_programada, semana_anio,
+   objetivo, notas, fecha_realizacion, fecha_actualizacion, hora_actualizacion)
+VALUES
+  ('a1000000-0000-4000-e000-000000000002', 1, 'c1000000-0000-4000-a000-000000000001', 2, 2, 1,
+   'a1000000-0000-4000-e000-000000000001',
+   '2026-11-03', 45, 'Evaluar resultado de la muestra de foliar',
+   'Buen resultado en bloque 4; quieren cotizar 40 botellas.', '2026-11-03', '2026-11-03', '16:20:00'),
+  ('a1000000-0000-4000-e000-000000000005', 1, 'c1000000-0000-4000-a000-000000000003', 1, 1, NULL,
+   'a1000000-0000-4000-e000-000000000004',
+   '2026-11-17', 47, 'Reunión con el gerente sobre Trichoderma', NULL, NULL, '2026-10-27', '16:10:00'),
+  ('a1000000-0000-4000-e000-000000000007', 1, 'c1000000-0000-4000-a000-000000000005', 2, 1, NULL,
+   'a1000000-0000-4000-e000-000000000006',
+   '2026-11-19', 47, 'Llevar propuesta de precio por volumen', NULL, NULL, '2026-11-05', '15:30:00'),
+  ('a1000000-0000-4000-e000-000000000010', 1, 'c1000000-0000-4000-a000-000000000009', 2, 1, NULL,
+   'a1000000-0000-4000-e000-000000000009',
+   '2026-11-24', 48, 'Confirmar entrega de potasio', NULL, NULL, '2026-11-10', '11:00:00'),
+  ('a1000000-0000-4000-e000-000000000003', 1, 'c1000000-0000-4000-a000-000000000001', 1, 1, NULL,
+   'a1000000-0000-4000-e000-000000000002',
+   '2026-11-18', 47, 'Entregar muestra y cerrar pedido de foliar', NULL, NULL, '2026-11-03', '16:20:00');
+
+-- -----------------------------------------------------------------------------
+-- 5. MÓDULO 4 | OPORTUNIDADES Y COMPROMISOS
+-- Se registran las posibles ventas identificadas durante las visitas y los
+-- compromisos adquiridos con cada cliente, junto con su estado y fecha.
+-- -----------------------------------------------------------------------------
+
+INSERT INTO oportunidad
+  (id_oportunidad, id_cliente, id_producto, id_estado_oportunidad, id_actividad,
+   cantidad_proyectada, fecha_creacion, fecha_actualizacion, hora_actualizacion)
+VALUES
+  ('01000000-0000-4000-9000-000000000001', 'c1000000-0000-4000-a000-000000000001',
+   'e1000000-0000-4000-b000-000000000008', 1, 'a1000000-0000-4000-e000-000000000002',
+   40.00, '2026-11-03', '2026-11-03', '16:25:00'),
+  ('01000000-0000-4000-9000-000000000002', 'c1000000-0000-4000-a000-000000000005',
+   'e1000000-0000-4000-b000-000000000001', 1, 'a1000000-0000-4000-e000-000000000006',
+   200.00, '2026-11-05', '2026-11-05', '15:35:00'),
+  ('01000000-0000-4000-9000-000000000003', 'c1000000-0000-4000-a000-000000000009',
+   'e1000000-0000-4000-b000-000000000003', 2, 'a1000000-0000-4000-e000-000000000009',
+   150.00, '2026-11-10', '2026-11-12', '18:00:00'),
+  ('01000000-0000-4000-9000-000000000004', 'c1000000-0000-4000-a000-000000000007',
+   'e1000000-0000-4000-b000-000000000010', 4, 'a1000000-0000-4000-e000-000000000008',
+   80.00, '2026-10-14', '2026-10-14', '13:15:00'),
+  ('01000000-0000-4000-9000-000000000005', 'c1000000-0000-4000-a000-000000000003',
+   'e1000000-0000-4000-b000-000000000007', 2, 'a1000000-0000-4000-e000-000000000004',
+   20.00, '2026-10-27', '2026-11-10', '11:40:00'),
+  ('01000000-0000-4000-9000-000000000006', 'c1000000-0000-4000-a000-000000000012',
+   'e1000000-0000-4000-b000-000000000002', 2, 'a1000000-0000-4000-e000-000000000017',
+   100.00, '2026-11-02', '2026-11-09', '14:55:00'),
+  ('01000000-0000-4000-9000-000000000007', 'c1000000-0000-4000-a000-000000000002',
+   'e1000000-0000-4000-b000-000000000008', 1, 'a1000000-0000-4000-e000-000000000016',
+   25.00, '2026-11-12', '2026-11-12', '17:10:00'),
+  ('01000000-0000-4000-9000-000000000008', 'c1000000-0000-4000-a000-000000000010',
+   'e1000000-0000-4000-b000-000000000004', 3, NULL,
+   30.00, '2026-11-02', '2026-11-02', '09:10:00');
+
+-- Se incluyen distintos tipos de compromiso y ejemplos de sus estados para
+-- poder probar tanto los pendientes como los cumplidos y los incumplidos.
+INSERT INTO compromiso
+  (id_compromiso, id_cliente, id_producto, id_tipo_compromiso, id_estado_compromiso,
+   id_actividad_seguimiento, descripcion, observaciones, fecha_compromiso,
+   fecha_actualizacion, hora_actualizacion)
+VALUES
+  ('b1000000-0000-4000-f000-000000000001', 'c1000000-0000-4000-a000-000000000001',
+   'e1000000-0000-4000-b000-000000000008', 1, 1, 'a1000000-0000-4000-e000-000000000003',
+   'Entregar muestra de 1 L de foliar calcio-boro', 'Coordinar con el agrónomo del bloque 4',
+   '2026-11-18', '2026-11-03', '16:30:00'),
+  ('b1000000-0000-4000-f000-000000000002', 'c1000000-0000-4000-a000-000000000003',
+   'e1000000-0000-4000-b000-000000000007', 1, 2, 'a1000000-0000-4000-e000-000000000005',
+   'Entregar muestra de Trichoderma', 'Entregada al agrónomo en la finca',
+   '2026-10-30', '2026-10-30', '11:00:00'),
+  ('b1000000-0000-4000-f000-000000000003', 'c1000000-0000-4000-a000-000000000009',
+   'e1000000-0000-4000-b000-000000000003', 3, 1, 'a1000000-0000-4000-e000-000000000010',
+   'Entregar 150 bultos de KCl en bodega de la finca', 'Camión con rampa; entrega en la mañana',
+   '2026-11-24', '2026-11-12', '18:05:00'),
+  ('b1000000-0000-4000-f000-000000000004', 'c1000000-0000-4000-a000-000000000005',
+   'e1000000-0000-4000-b000-000000000001', 2, 1, 'a1000000-0000-4000-e000-000000000007',
+   'Descuento del 5% por compras sobre 150 bultos de NPK', NULL,
+   '2026-11-19', '2026-11-05', '15:40:00'),
+  ('b1000000-0000-4000-f000-000000000005', 'c1000000-0000-4000-a000-000000000010',
+   NULL, 4, 3, 'a1000000-0000-4000-e000-000000000018',
+   'Conciliar saldo pendiente de la factura de julio', 'El cliente no respondió en la fecha acordada',
+   '2026-10-30', '2026-11-02', '09:00:00'),
+  ('b1000000-0000-4000-f000-000000000006', 'c1000000-0000-4000-a000-000000000002',
+   'e1000000-0000-4000-b000-000000000004', 5, 2, NULL,
+   'Entregar material POP de fungicida para el punto de venta', 'Afiches y pendones entregados',
+   '2026-10-13', '2026-10-13', '15:00:00'),
+  ('b1000000-0000-4000-f000-000000000007', 'c1000000-0000-4000-a000-000000000002',
+   'e1000000-0000-4000-b000-000000000008', 1, 1, NULL,
+   'Entregar muestra de foliar calcio-boro para dos camas de rosa', NULL,
+   '2026-11-17', '2026-11-12', '17:10:00');
+
+-- Los recordatorios se cargan después de las actividades y los compromisos,
+-- ya que pueden estar relacionados con cualquiera de ellos.
+INSERT INTO recordatorio
+  (id_recordatorio, id_usuario, id_actividad, id_compromiso, fecha_aviso, mensaje, leido, enviado_push)
+VALUES
+  (1, 1, 'a1000000-0000-4000-e000-000000000011', NULL, '2026-11-16',
+   'Hoy vence el control a 3 meses de Aguacates El Edén', FALSE, TRUE),
+  (2, 1, 'a1000000-0000-4000-e000-000000000005', NULL, '2026-11-16',
+   'Mañana: reunión con el gerente de Agroinversiones Hortícolas (La Esperanza)', FALSE, TRUE),
+  (3, 1, 'a1000000-0000-4000-e000-000000000003', NULL, '2026-11-17',
+   'Miércoles: entregar muestra de foliar a Flores La Sabana', FALSE, FALSE),
+  (4, 1, 'a1000000-0000-4000-e000-000000000018', NULL, '2026-11-12',
+   'Seguimiento vencido: Distribuidora Agro Eje Cafetero', TRUE, TRUE),
+  (5, 1, NULL, 'b1000000-0000-4000-f000-000000000003', '2026-11-19',
+   'Se acerca la fecha de entrega de potasio a Cafetera La Montaña', FALSE, FALSE),
+  (6, 1, NULL, 'b1000000-0000-4000-f000-000000000007', '2026-11-16',
+   'Entregar muestra de foliar a Floricultivos del Tequendama', FALSE, TRUE);
+
+-- -----------------------------------------------------------------------------
+-- 6. MÓDULO 5 | VENTAS REALIZADAS
+-- Se guarda el detalle de las ventas, incluyendo cantidad, precio utilizado,
+-- valor total, fecha y estado de cada operación.
+-- El total corresponde a cantidad por precio unitario. Si no hay precio,
+-- el valor total queda en NULL. También se conservan los precios históricos:
+-- una venta anterior no cambia aunque después se actualice el precio del producto.
+-- -----------------------------------------------------------------------------
+
+INSERT INTO venta
+  (id_venta, id_usuario, id_cliente, id_producto, id_estado_venta, id_oportunidad,
+   presentacion, semana_anio, fecha, cantidad, precio_unitario, valor_total,
+   fecha_cierre, fecha_actualizacion, hora_actualizacion)
+VALUES
+  ('a2000000-0000-4000-8000-000000000001', 1, 'c1000000-0000-4000-a000-000000000001',
+   'e1000000-0000-4000-b000-000000000009', 2, NULL, 'Bolsa 25 kg', 32, '2026-08-04',
+   30.00, 98000.00, 2940000.00, '2026-08-04', '2026-08-04', '17:00:00'),
+  ('a2000000-0000-4000-8000-000000000002', 1, 'c1000000-0000-4000-a000-000000000001',
+   'e1000000-0000-4000-b000-000000000001', 2, NULL, 'Bulto 50 kg', 37, '2026-09-08',
+   20.00, 120000.00, 2400000.00, '2026-09-08', '2026-09-08', '17:00:00'),
+  ('a2000000-0000-4000-8000-000000000003', 1, 'c1000000-0000-4000-a000-000000000001',
+   'e1000000-0000-4000-b000-000000000001', 2, NULL, 'Bulto 50 kg', 41, '2026-10-06',
+   25.00, 128000.00, 3200000.00, '2026-10-06', '2026-10-06', '17:00:00'),
+  ('a2000000-0000-4000-8000-000000000004', 1, 'c1000000-0000-4000-a000-000000000002',
+   'e1000000-0000-4000-b000-000000000001', 2, NULL, 'Bulto 50 kg', 38, '2026-09-15',
+   40.00, 120000.00, 4800000.00, '2026-09-15', '2026-09-15', '16:30:00'),
+  ('a2000000-0000-4000-8000-000000000005', 1, 'c1000000-0000-4000-a000-000000000002',
+   'e1000000-0000-4000-b000-000000000004', 2, NULL, 'Bolsa 1 kg', 42, '2026-10-13',
+   60.00, 48500.00, 2910000.00, '2026-10-13', '2026-10-13', '15:00:00'),
+  ('a2000000-0000-4000-8000-000000000006', 1, 'c1000000-0000-4000-a000-000000000003',
+   'e1000000-0000-4000-b000-000000000005', 2, NULL, 'Botella 1 L', 39, '2026-09-22',
+   35.00, 62000.00, 2170000.00, '2026-09-22', '2026-09-22', '12:00:00'),
+  ('a2000000-0000-4000-8000-000000000007', 1, 'c1000000-0000-4000-a000-000000000004',
+   'e1000000-0000-4000-b000-000000000002', 2, NULL, 'Bulto 50 kg', 43, '2026-10-20',
+   50.00, 135000.00, 6750000.00, '2026-10-20', '2026-10-20', '09:15:00'),
+  ('a2000000-0000-4000-8000-000000000008', 1, 'c1000000-0000-4000-a000-000000000005',
+   'e1000000-0000-4000-b000-000000000001', 2, NULL, 'Bulto 50 kg', 35, '2026-08-25',
+   100.00, 120000.00, 12000000.00, '2026-08-25', '2026-08-25', '14:00:00'),
+  ('a2000000-0000-4000-8000-000000000009', 1, 'c1000000-0000-4000-a000-000000000005',
+   'e1000000-0000-4000-b000-000000000002', 2, NULL, 'Bulto 50 kg', 44, '2026-10-27',
+   80.00, 135000.00, 10800000.00, '2026-10-27', '2026-10-27', '14:00:00'),
+  ('a2000000-0000-4000-8000-000000000010', 1, 'c1000000-0000-4000-a000-000000000006',
+   'e1000000-0000-4000-b000-000000000006', 2, NULL, 'Garrafa 20 L', 41, '2026-10-05',
+   12.00, 310000.00, 3720000.00, '2026-10-05', '2026-10-05', '10:30:00'),
+  ('a2000000-0000-4000-8000-000000000011', 1, 'c1000000-0000-4000-a000-000000000007',
+   'e1000000-0000-4000-b000-000000000010', 2, NULL, 'Bulto 25 kg', 40, '2026-09-29',
+   90.00, 118000.00, 10620000.00, '2026-09-29', '2026-09-29', '13:00:00'),
+  ('a2000000-0000-4000-8000-000000000012', 1, 'c1000000-0000-4000-a000-000000000008',
+   'e1000000-0000-4000-b000-000000000003', 2, NULL, 'Bulto 50 kg', 36, '2026-09-01',
+   60.00, 142000.00, 8520000.00, '2026-09-01', '2026-09-01', '10:00:00'),
+  ('a2000000-0000-4000-8000-000000000013', 1, 'c1000000-0000-4000-a000-000000000009',
+   'e1000000-0000-4000-b000-000000000003', 1, '01000000-0000-4000-9000-000000000003',
+   'Bulto 50 kg', 46, '2026-11-12',
+   150.00, 142000.00, 21300000.00, NULL, '2026-11-12', '18:00:00'),
+  ('a2000000-0000-4000-8000-000000000014', 1, 'c1000000-0000-4000-a000-000000000009',
+   'e1000000-0000-4000-b000-000000000001', 2, NULL, 'Bulto 50 kg', 42, '2026-10-12',
+   120.00, 128000.00, 15360000.00, '2026-10-12', '2026-10-12', '12:00:00'),
+  ('a2000000-0000-4000-8000-000000000015', 1, 'c1000000-0000-4000-a000-000000000012',
+   'e1000000-0000-4000-b000-000000000002', 1, '01000000-0000-4000-9000-000000000006',
+   'Bulto 50 kg', 46, '2026-11-09',
+   100.00, 135000.00, 13500000.00, NULL, '2026-11-09', '14:55:00'),
+  ('a2000000-0000-4000-8000-000000000016', 1, 'c1000000-0000-4000-a000-000000000010',
+   'e1000000-0000-4000-b000-000000000004', 2, NULL, 'Bolsa 1 kg', 29, '2026-07-14',
+   30.00, 48500.00, 1455000.00, '2026-07-14', '2026-07-14', '12:25:00'),
+  ('a2000000-0000-4000-8000-000000000017', 1, 'c1000000-0000-4000-a000-000000000003',
+   'e1000000-0000-4000-b000-000000000007', 1, '01000000-0000-4000-9000-000000000005', 'Bolsa 500 g', 46, '2026-11-10',
+   20.00, NULL, NULL, NULL, '2026-11-10', '11:40:00');
+
+-- -----------------------------------------------------------------------------
+-- 7. MÓDULO 6 | COMPRAS PROYECTADAS
+-- Esta información sirve como presupuesto de compras futuras por cliente,
+-- producto, año y mes. La cantidad ajustada solo se diligencia cuando el RTC
+-- modifica la cantidad que se había proyectado inicialmente.
+-- -----------------------------------------------------------------------------
+
+INSERT INTO compra_proyectada
+  (id_compra_proyectada, id_cliente, id_producto, anio, mes, cantidad_proyectada, cantidad_ajustada,
+   fecha_actualizacion, hora_actualizacion)
+VALUES
+  (1, 'c1000000-0000-4000-a000-000000000001', 'e1000000-0000-4000-b000-000000000001', 2026, 12, 25.00, 30.00, '2026-11-05', '16:50:00'),
+  (2, 'c1000000-0000-4000-a000-000000000001', 'e1000000-0000-4000-b000-000000000001', 2027, 1, 25.00, NULL, '2026-10-05', '09:00:00'),
+  (3, 'c1000000-0000-4000-a000-000000000001', 'e1000000-0000-4000-b000-000000000001', 2027, 2, 25.00, NULL, '2026-10-05', '09:00:00'),
+  (4, 'c1000000-0000-4000-a000-000000000002', 'e1000000-0000-4000-b000-000000000001', 2026, 12, 40.00, NULL, '2026-10-13', '09:00:00'),
+  (5, 'c1000000-0000-4000-a000-000000000005', 'e1000000-0000-4000-b000-000000000001', 2026, 12, 100.00, 120.00, '2026-11-05', '15:45:00'),
+  (6, 'c1000000-0000-4000-a000-000000000005', 'e1000000-0000-4000-b000-000000000002', 2026, 12, 80.00, NULL, '2026-10-27', '09:00:00'),
+  (7, 'c1000000-0000-4000-a000-000000000009', 'e1000000-0000-4000-b000-000000000003', 2026, 12, 150.00, NULL, '2026-11-10', '09:00:00'),
+  (8, 'c1000000-0000-4000-a000-000000000009', 'e1000000-0000-4000-b000-000000000001', 2026, 12, 120.00, 100.00, '2026-11-12', '18:10:00'),
+  (9, 'c1000000-0000-4000-a000-000000000012', 'e1000000-0000-4000-b000-000000000002', 2026, 12, 100.00, NULL, '2026-11-09', '09:00:00');
+
+-- -----------------------------------------------------------------------------
+-- 8. MÓDULO 7 | IMPORTACIONES Y AUDITORÍA
+-- Al final se registran las importaciones de archivos y los eventos importantes
+-- realizados por los usuarios, para dejar constancia de la actividad del sistema.
+-- -----------------------------------------------------------------------------
+
+INSERT INTO importacion
+  (id_importacion, id_usuario, id_estado_importacion, nombre_archivo, fecha, hora,
+   registros_nuevos, registros_actualizados, registros_omitidos, registros_por_resolver,
+   registros_con_error)
+VALUES
+  (1, 1, 2, 'Clientes_RTC_Enero2026.xlsx', '2026-01-16', '09:10:00', 350, 0, 0, 0, 3),
+  (2, 1, 2, 'Ventas_RTC_Octubre2026.xlsx', '2026-11-01', '08:20:00', 148, 12, 25, 0, 2),
+  (3, 1, 3, 'Ventas_RTC_Noviembre2026.xlsx', '2026-11-14', '19:45:00', 0, 0, 0, 0, 0),
+  (4, 1, 1, 'Clientes_RTC_Noviembre2026.xlsx', '2026-11-16', '10:15:00', 5, 8, 20, 3, 1);
+
+INSERT INTO registro_auditoria (id_auditoria, id_usuario, id_tipo_evento, fecha, hora, detalle) VALUES
+  (1, 1, 1, '2026-11-16', '07:45:00', 'Inicio de sesión desde Android'),
+  (2, 2, 1, '2026-11-16', '10:20:00', 'Cuenta bloqueada tras 5 intentos fallidos consecutivos'),
+  (3, 1, 2, '2026-11-10', '14:00:00', 'Solicitud de enlace de recuperación de contraseña'),
+  (4, 1, 3, '2026-11-02', '15:10:00', 'Carga de documento RUT del cliente Agroinsumos Villavicencio'),
+  (5, 1, 4, '2026-11-03', '09:30:00', 'Eliminación de documento duplicado de Flores La Sabana'),
+  (6, 1, 5, '2026-11-01', '08:20:00', 'Importación confirmada: Ventas_RTC_Octubre2026.xlsx'),
+  (7, 1, 6, '2026-09-08', '17:00:00', 'Cierre de venta a2000000-...-0002'),
+  (8, 1, 6, '2026-10-27', '14:00:00', 'Cierre de venta a2000000-...-0009');
+  
