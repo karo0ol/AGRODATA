@@ -1,20 +1,18 @@
 // App.jsx: define TODAS las rutas de la aplicación.
-//
-//  - LayoutPublico: pantallas sin sesión (login, registro, verificar correo, recuperar contraseña)
+//  - LayoutPublico: sin sesión (login, registro, verificar correo, recuperar contraseña, política)
 //  - LayoutPrivado: pantallas internas (revisa la sesión y muestra Sidebar + Header)
 //  - Las rutas del menú deben coincidir con components/layout/menu.js
 
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
-
+import { HashRouter, Routes, Route } from 'react-router-dom';
 import LayoutPublico from './layouts/LayoutPublico.jsx';
 import LayoutPrivado from './layouts/LayoutPrivado.jsx';
-
 import Login from './pages/Login.jsx';
 import Registro from './pages/Registro.jsx';
 import VerificarCorreo from './pages/VerificarCorreo.jsx';
 import RecuperarContrasena from './pages/RecuperarContrasena.jsx';
-
+import Politica from './pages/Politica.jsx';
 import Perfil from './pages/Perfil.jsx';
+import Auditoria from './pages/Auditoria.jsx';
 import Panel from './pages/Panel.jsx';
 import Clientes from './pages/Clientes.jsx';
 import ClienteDetalle from './pages/ClienteDetalle.jsx';
@@ -32,9 +30,8 @@ import NoEncontrada from './pages/NoEncontrada.jsx';
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <HashRouter>
       <Routes>
-        {/* ---------- Sin sesión ---------- */}
         <Route element={<LayoutPublico />}>
           <Route path="/login" element={<Login />} />
           <Route path="/registro" element={<Registro />} />
@@ -42,7 +39,6 @@ export default function App() {
           <Route path="/recuperar-contrasena" element={<RecuperarContrasena />} />
         </Route>
 
-        {/* ---------- Con sesión ---------- */}
         <Route element={<LayoutPrivado />}>
           <Route path="/" element={<Panel />} />
           <Route path="/clientes" element={<Clientes />} />
@@ -57,12 +53,14 @@ export default function App() {
           <Route path="/ventas" element={<Ventas />} />
           <Route path="/reportes" element={<Reportes />} />
           <Route path="/importar-exportar" element={<ImportarExportar />} />
+          <Route path="/auditoria" element={<Auditoria />} />
           <Route path="/perfil" element={<Perfil />} />
         </Route>
 
-        {/* ---------- Cualquier otra dirección ---------- */}
+        {/* La política se puede consultar en cualquier momento, con o sin sesión (SYS-SEC-016) */}
+        <Route path="/politica" element={<Politica />} />
         <Route path="*" element={<NoEncontrada />} />
       </Routes>
-    </BrowserRouter>
+    </HashRouter>
   );
 }

@@ -1,63 +1,59 @@
-// VerificarCorreo: confirma el correo recién registrado (M1 · SYS-FR-002).
-// En el sistema real el usuario abriría un enlace que llega por email;
-// en el prototipo ese enlace se SIMULA con un botón.
+// VerificarCorreo: confirma el correo recién registrado (M1 · SYS-FR-002, 118 y SYS-SEC-005).
+// El enlace es de un solo uso y vence en 1 hora. Si venció o ya se usó, se pide uno nuevo
+// (con conexión y esperando 60 segundos entre solicitudes).
+// En el prototipo el correo se SIMULA con botones.
 
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { MailCheck, CircleCheck } from 'lucide-react';
+import { MailCheck, CircleCheck, TimerOff } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
+import { useCuentaAtras } from '../hooks/useCuentaAtras.js';
 
 export default function VerificarCorreo() {
-  const { verificarCorreo } = useAuth();
+  const { usarEnlace, vencerEnlace, solicitarEnlace, segundosParaReenviar } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
+  const correo = useLocation().state?.correo;
+  const [fase, setFase] = useState('espera');       // espera | verificado | vencido
+  const [error, setError] = useState('');
+  const [aviso, setAviso] = useState('');
+  const [espera, recalcular] = useCuentaAtras(() => (correo ? segundosParaReenviar('verificacion', correo) : 0));
 
-  // El correo lo envió Registro con navigate(..., { state: { correo } })
-  const correo = location.state?.correo;
-
-  // false = esperando el clic en el enlace · true = ya verificado
-  const [verificado, setVerificado] = useState(false);
-
-  // Si alguien entra directo a /verificar-correo sin pasar por el registro,
-  // no hay correo que verificar: lo mandamos al login.
   if (!correo) return <Navigate to="/login" replace />;
 
-  // Simula el clic en el enlace del correo: marca la cuenta como verificada
-  const simularClicEnlace = () => {
-    verificarCorreo(correo);
-    setVerificado(true);
+  const clic = () => setFase(usarEnlace('verificacion', correo).ok ? 'verificado' : 'vencido');
+  const reenviar = () => {
+    const r = solicitarEnlace('verificacion', correo);
+    if (!r.ok) { setError(r.error); recalcular(); return; }
+    setError(''); setAviso('Te enviamos un enlace nuevo. El anterior ya no sirve.'); setFase('espera'); recalcular();
   };
 
-  // Va al login llevando un mensaje que Login mostrará en la caja verde
-  const irAlLogin = () =>
-    navigate('/login', { state: { mensaje: 'Correo verificado. Ya puedes iniciar sesión.' } });
-
-  // ----- PANTALLA 2: correo ya verificado -----
-  // Con "return" anticipado, esta pantalla reemplaza a la de abajo.
-  if (verificado) {
+  if (fase === 'verificado') {
     return (
       <div className="forgot-card">
         <div className="icon-circle"><CircleCheck color="#fff" /></div>
         <h2>¡Correo verificado!</h2>
         <p>Tu cuenta quedó habilitada. Ya puedes iniciar sesión en AgroData.</p>
-        <button type="button" className="btn btn-primary" onClick={irAlLogin}>
-          Ir a iniciar sesión
-        </button>
+        <button type="button" className="btn btn-primary" onClick={() => navigate('/login', { state: { mensaje: 'Correo verificado. Ya puedes iniciar sesión.' } })}>Ir a iniciar sesión</button>
       </div>
     );
   }
 
-  // ----- PANTALLA 1: esperando la verificación -----
   return (
     <div className="forgot-card">
-      <div className="icon-circle"><MailCheck color="#fff" /></div>
-      <h2>Verifica tu correo</h2>
+      <div className="icon-circle">{fase === 'vencido' ? <TimerOff color="#fff" /> : <MailCheck color="#fff" />}</div>
+      <h2>{fase === 'vencido' ? 'El enlace venció o ya se usó' : 'Verifica tu correo'}</h2>
       <p>
-        Te enviamos un enlace de verificación a <strong>{correo}</strong>.
-        Tu cuenta se habilitará solo después de confirmarlo.
+        {fase === 'vencido'
+          ? 'Los enlaces son de un solo uso y duran 1 hora. Pide uno nuevo para continuar.'
+          : <>Te enviamos un enlace de verificación a <strong>{correo}</strong>. Tu cuenta se habilitará solo después de confirmarlo. El enlace vence en 1 hora.</>}
       </p>
-      <button type="button" className="btn btn-primary" onClick={simularClicEnlace}>
-        Simular clic en el enlace del correo
+      {aviso && fase === 'espera' && <div className="form-ok" role="status">{aviso}</div>}
+      {error && <div className="form-error" role="alert">{error}</div>}
+
+      {fase === 'espera' && <button type="button" className="btn btn-primary" onClick={clic}>Simular clic en el enlace del correo</button>}
+      {fase === 'espera' && <button type="button" className="link-suave" onClick={() => { vencerEnlace('verificacion', correo); setFase('vencido'); }}>Simular enlace vencido</button>}
+      <button type="button" className={`btn ${fase === 'vencido' ? 'btn-primary' : 'btn-outline'}`} onClick={reenviar} disabled={espera > 0}>
+        {espera > 0 ? `Pedir un enlace nuevo (en ${espera} s)` : 'Pedir un enlace nuevo'}
       </button>
       <Link className="back-to-login" to="/login">← Volver a iniciar sesión</Link>
     </div>

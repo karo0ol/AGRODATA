@@ -1,226 +1,157 @@
-// DocumentosCliente: documentos del cliente en la ficha (M2 · SYS-FR-014 a 019).
-//   - RUT, Cámara de comercio, cédula y certificación bancaria.
-//   - Cada uno se ve como "cargado" o "sin cargar".                         (SYS-FR-017)
-//   - Subir, reemplazar o quitar. Subir documentos es OPCIONAL (decisión 9.8).
-//   - VER y DESCARGAR cada documento cargado.                               (SYS-FR-019)
-//   - Solo PDF, JPG o PNG, de máximo 5 MB.
-//   - Necesita internet (decisión 10.1): sin conexión se ve la lista, pero no se
-//     sube, quita, ve ni descarga ningún archivo.
-//
-// PROPS:
-//   documentos:     { rut, camara, cedula, banco }
-//                   cada valor es false (sin cargar), true (cargado de ejemplo),
-//                   un TEXTO con el nombre del archivo, o un objeto { nombre, url, tipo }
-//                   cuando el archivo se subió en esta sesión.
-//   onCambiar:      recibe el objeto documentos actualizado
-//   nombreCliente:  (opcional) para nombrar los archivos de ejemplo
-//
-// En el prototipo no hay servidor: los archivos subidos viven solo en la memoria del
-// navegador mientras la página esté abierta. Los documentos "cargados" de ejemplo se
-// ven y descargan como un PDF de muestra.
-// (Falta definir dónde se guardarán los documentos reales, observación 9.8.)
-//
-// useConexion debe devolver { enLinea: true | false }.
+// DocumentosCliente: documentos del cliente por TIPO (M2 · SYS-FR-014 a 019, 119, 141; SYS-SEC-012, 020).
+//   - Un documento por tipo y por cliente; subir otro del mismo tipo lo reemplaza. Se puede eliminar.
+//   - Catálogo de tipos del RTC (se pueden agregar tipos nuevos).
+//   - PDF, JPG o PNG de hasta 5 MB; las imágenes se comprimen en el dispositivo antes de guardarse.
+//   - El nombre del archivo se reemplaza por «Documento N» y hay una nota opcional de hasta 255 caracteres.
+//   - Subir, ver, descargar y eliminar requieren conexión (el archivo vive en almacenamiento privado) y quedan en la auditoría.
+//   - Si el archivo ya no está, se avisa para subirlo de nuevo (SYS-FR-119).
 
 import { useRef, useState } from 'react';
-import { FileText, Upload, Trash2, Eye, Download } from 'lucide-react';
-import { useToast } from '../../hooks/useToast.js';
-import { useConexion } from '../../hooks/useConexion.js';
-import { crearPdfEjemplo } from '../../utils/documentoEjemplo.js';
+import { Upload, Eye, Download, Trash2, Plus, FileWarning } from 'lucide-react';
 import Boton from '../ui/Boton.jsx';
 import Insignia from '../ui/Insignia.jsx';
-import Mensaje from '../ui/Mensaje.jsx';
-import AvisoSinConexion from '../conexion/AvisoSinConexion.jsx';
+import Modal from '../ui/Modal.jsx';
+import CampoTexto from '../ui/CampoTexto.jsx';
+import { useDatos } from '../../hooks/useDatos.js';
+import { useConexion } from '../../hooks/useConexion.js';
+import { useToast } from '../../hooks/useToast.js';
+import { useAuditoria } from '../../hooks/useAuditoria.js';
+import { guardarArchivo, leerArchivo, borrarArchivo } from '../../utils/almacenLocal.js';
+import { crearPdfEjemplo } from '../../utils/documentoEjemplo.js';
+import { FORMATOS_DOCUMENTO, TAMANO_MAXIMO_DOCUMENTO_MB } from '../../data/catalogos.js';
+import { formatearFecha } from '../../utils/fechas.js';
 
-const DOCUMENTOS = [
-  { clave: 'rut', etiqueta: 'RUT', descripcion: 'Registro Único Tributario' },
-  { clave: 'camara', etiqueta: 'Cámara de comercio', descripcion: 'Certificado de existencia y representación' },
-  { clave: 'cedula', etiqueta: 'Cédula', descripcion: 'Cédula del cliente o del representante' },
-  { clave: 'banco', etiqueta: 'Certificación bancaria', descripcion: 'Certificado de la cuenta bancaria' },
-];
+// Reduce las fotos: lado mayor de 1600 px y JPEG al 70 % (SW-DC-007). Los PDF no se tocan.
+async function comprimir(archivo) {
+  if (!archivo.type.startsWith('image/')) return archivo;
+  try {
+    const bmp = await createImageBitmap(archivo);
+    const escala = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const lienzo = document.createElement('canvas');
+    lienzo.width = Math.round(bmp.width * escala); lienzo.height = Math.round(bmp.height * escala);
+    lienzo.getContext('2d').drawImage(bmp, 0, 0, lienzo.width, lienzo.height);
+    const blob = await new Promise((r) => lienzo.toBlob(r, 'image/jpeg', 0.7));
+    return blob && blob.size < archivo.size ? blob : archivo;
+  } catch { return archivo; }
+}
 
-const TIPOS_PERMITIDOS = ['application/pdf', 'image/jpeg', 'image/png'];
-const TAMANO_MAXIMO_MB = 5;
-
-// Nombre que se muestra del archivo, sea cual sea la forma en que esté guardado
-const nombreDe = (valor) => {
-  if (typeof valor === 'string') return valor;
-  if (valor && typeof valor === 'object') return valor.nombre;
-  return 'Documento cargado';
-};
-
-export default function DocumentosCliente({ documentos, onCambiar, nombreCliente = 'Cliente' }) {
+export default function DocumentosCliente({ cliente }) {
+  const { estado, a } = useDatos();
+  const { requiereConexion } = useConexion();
   const mostrarToast = useToast();
-  const { enLinea } = useConexion();
+  const auditar = useAuditoria();
+  const entrada = useRef(null);
+  const [tipoElegido, setTipoElegido] = useState(null);
+  const [nuevoTipo, setNuevoTipo] = useState(null);
+  const [nota, setNota] = useState('');
+  const [errorTipo, setErrorTipo] = useState('');
+  const [procesando, setProcesando] = useState(false);
 
-  const entradas = useRef({});          // un <input type="file"> oculto por documento
-  const [errores, setErrores] = useState({});
+  const tipos = estado.catalogos.tiposDocumento;
+  const docs = estado.documentos.filter((d) => d.clienteId === cliente.id);
 
-  const cargados = DOCUMENTOS.filter((d) => documentos[d.clave]).length;
+  const elegirArchivo = (tipo) => { if (!requiereConexion('Subir documentos')) return; setTipoElegido(tipo); entrada.current?.click(); };
 
-  const subir = (clave, e) => {
-    const archivo = e.target.files?.[0];
-    e.target.value = '';                // permite volver a elegir el mismo archivo
-    if (!archivo) return;
-
-    if (!TIPOS_PERMITIDOS.includes(archivo.type)) {
-      setErrores({ ...errores, [clave]: 'El archivo debe ser PDF, JPG o PNG.' });
-      return;
-    }
-    if (archivo.size > TAMANO_MAXIMO_MB * 1024 * 1024) {
-      setErrores({ ...errores, [clave]: `El archivo supera los ${TAMANO_MAXIMO_MB} MB.` });
-      return;
-    }
-
-    // Si ya había un archivo subido en esta sesión, liberamos su memoria
-    const anterior = documentos[clave];
-    if (anterior && typeof anterior === 'object') URL.revokeObjectURL(anterior.url);
-
-    setErrores({ ...errores, [clave]: '' });
-    onCambiar({
-      ...documentos,
-      [clave]: { nombre: archivo.name, url: URL.createObjectURL(archivo), tipo: archivo.type },
-    });
-    mostrarToast('Documento cargado correctamente');
+  const alSeleccionar = async (e) => {
+    const archivo = e.target.files?.[0]; e.target.value = '';
+    if (!archivo || !tipoElegido) return;
+    if (!FORMATOS_DOCUMENTO[archivo.type]) { mostrarToast.error('Formato no permitido. Sube un PDF, JPG o PNG.'); return; }
+    if (archivo.size > TAMANO_MAXIMO_DOCUMENTO_MB * 1024 * 1024) { mostrarToast.error(`El archivo pesa más de ${TAMANO_MAXIMO_DOCUMENTO_MB} MB. Reduce su tamaño e inténtalo de nuevo.`); return; }
+    setProcesando(true);
+    try {
+      const archivoFinal = await comprimir(archivo);
+      const archivoId = crypto.randomUUID();
+      await guardarArchivo(archivoId, archivoFinal);
+      const r = a.guardarDocumento({ clienteId: cliente.id, tipoDocumentoId: tipoElegido.id, formato: FORMATOS_DOCUMENTO[archivo.type], tamano: archivoFinal.size, archivoId });
+      if (r.ok) {
+        if (r.dato.archivoAnterior) await borrarArchivo(r.dato.archivoAnterior);
+        auditar('Carga de documento', `Documento de tipo ${tipoElegido.nombre}`);
+        mostrarToast.exito(`${tipoElegido.nombre} guardado${r.dato.archivoAnterior ? ' (reemplazó al anterior)' : ''}`);
+      }
+    } finally { setProcesando(false); }
   };
 
-  const quitar = (clave) => {
-    const anterior = documentos[clave];
-    if (anterior && typeof anterior === 'object') URL.revokeObjectURL(anterior.url);
-
-    setErrores({ ...errores, [clave]: '' });
-    onCambiar({ ...documentos, [clave]: false });
-    mostrarToast('Documento eliminado');
+  // Los documentos de ejemplo de la demostración no tienen archivo real: se genera un PDF de muestra
+  const obtener = async (d) => {
+    if (d.archivoId) { const blob = await leerArchivo(d.archivoId); if (!blob) return null; return blob; }
+    return crearPdfEjemplo(`Documento de ejemplo: ${d.nota}`, ['', 'Este es un PDF de ejemplo para la demostracion.', `Cliente: ${cliente.nombre}`]);
   };
-
-  // Devuelve { url, nombre, esTemporal } para ver o descargar un documento.
-  //   - Archivo subido en esta sesión: su propia dirección.
-  //   - Documento de ejemplo: se genera un PDF de muestra (esTemporal = true).
-  const prepararArchivo = (d, valor) => {
-    if (valor && typeof valor === 'object') {
-      return { url: valor.url, nombre: valor.nombre, esTemporal: false };
-    }
-    const nombre = typeof valor === 'string' ? valor : `${d.etiqueta} - ${nombreCliente}.pdf`;
-    const pdf = crearPdfEjemplo(`${d.etiqueta} (documento de ejemplo)`, [
-      `Cliente: ${nombreCliente}`,
-      d.descripcion,
-      '',
-      'Este es un archivo de muestra del prototipo.',
-      'En el sistema real aquí estaría el documento que subió el RTC.',
-    ]);
-    return { url: URL.createObjectURL(pdf), nombre, esTemporal: true };
+  const abrir = async (d, descargar) => {
+    if (!requiereConexion(descargar ? 'Descargar documentos' : 'Ver documentos')) return;
+    const blob = await obtener(d);
+    if (!blob) { mostrarToast.error('No se encontró el archivo de este documento. Súbelo de nuevo.'); return; }
+    const url = URL.createObjectURL(blob);
+    const enlace = document.createElement('a'); enlace.href = url;
+    if (descargar) enlace.download = `${d.nombre}.${d.formato.toLowerCase()}`; else enlace.target = '_blank';
+    enlace.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+    auditar(descargar ? 'Descarga de documento' : 'Descarga de documento', `${descargar ? 'Descarga' : 'Vista'} de documento tipo ${tipos.find((t) => t.id === d.tipoDocumentoId)?.nombre}`);
   };
-
-  // SYS-FR-019: ver el documento en una pestaña nueva
-  const ver = (d, valor) => {
-    const { url, esTemporal } = prepararArchivo(d, valor);
-    window.open(url, '_blank', 'noopener');
-    if (esTemporal) setTimeout(() => URL.revokeObjectURL(url), 60000);
+  const eliminar = async (d) => {
+    if (!requiereConexion('Eliminar documentos')) return;
+    if (!window.confirm('¿Eliminar este documento? No se puede deshacer.')) return;
+    const r = a.eliminarDocumento({ id: d.id });
+    if (r.ok) { if (r.dato.archivoAnterior) await borrarArchivo(r.dato.archivoAnterior); auditar('Eliminación de documento', `Documento tipo ${tipos.find((t) => t.id === d.tipoDocumentoId)?.nombre}`); mostrarToast('Documento eliminado'); }
   };
-
-  // SYS-FR-019: descargar el documento a la carpeta de descargas
-  const descargar = (d, valor) => {
-    const { url, nombre, esTemporal } = prepararArchivo(d, valor);
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = nombre;
-    document.body.appendChild(enlace);
-    enlace.click();
-    enlace.remove();
-    if (esTemporal) setTimeout(() => URL.revokeObjectURL(url), 1000);
-    mostrarToast('Descargando documento');
+  const agregarTipo = () => {
+    const r = a.agregarCatalogo({ lista: 'tipoDocumento', nombre: nuevoTipo });
+    if (!r.ok) { setErrorTipo(r.error); return; }
+    setNuevoTipo(null); setErrorTipo(''); mostrarToast.exito('Tipo de documento agregado');
   };
 
   return (
-    <>
-      <AvisoSinConexion>
-        Subir, ver o descargar documentos necesita internet. Puedes consultar cuáles están cargados.
-      </AvisoSinConexion>
-
-      <p className="vc-meta" style={{ marginBottom: 14 }}>
-        {cargados} de {DOCUMENTOS.length} documentos cargados · Subirlos es opcional.
-        Formatos: PDF, JPG o PNG (máximo {TAMANO_MAXIMO_MB} MB).
-      </p>
-
-      {DOCUMENTOS.map((d) => {
-        const valor = documentos[d.clave];
-        const cargado = Boolean(valor);
-
-        return (
-          <div key={d.clave}>
-            <div className="attach-item" style={{ flexWrap: 'wrap' }}>
-              <FileText size={18} style={{ color: 'var(--verde-acento)', flexShrink: 0 }} aria-hidden="true" />
-
-              <div className="att-name">
-                {d.etiqueta}
-                <div className="vc-meta" style={{ fontWeight: 400 }}>
-                  {cargado ? nombreDe(valor) : d.descripcion}
-                </div>
-              </div>
-
-              <Insignia color={cargado ? 'verde' : 'gris'}>{cargado ? 'Cargado' : 'Sin cargar'}</Insignia>
-
-              <input
-                ref={(el) => { entradas.current[d.clave] = el; }}
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png"
-                onChange={(e) => subir(d.clave, e)}
-                hidden
-                aria-label={`Archivo de ${d.etiqueta}`}
-              />
-
-              {/* Ver y descargar: solo si el documento está cargado */}
-              {cargado && (
-                <>
-                  <Boton
-                    variante="contorno"
-                    tamano="sm"
-                    icono={Eye}
-                    disabled={!enLinea}
-                    onClick={() => ver(d, valor)}
-                    aria-label={`Ver ${d.etiqueta}`}
-                  >
-                    Ver
-                  </Boton>
-                  <Boton
-                    variante="contorno"
-                    tamano="sm"
-                    icono={Download}
-                    disabled={!enLinea}
-                    onClick={() => descargar(d, valor)}
-                    aria-label={`Descargar ${d.etiqueta}`}
-                  >
-                    Descargar
-                  </Boton>
-                </>
-              )}
-
-              <Boton
-                variante="contorno"
-                tamano="sm"
-                icono={Upload}
-                disabled={!enLinea}
-                onClick={() => entradas.current[d.clave]?.click()}
-              >
-                {cargado ? 'Reemplazar' : 'Subir'}
-              </Boton>
-              {cargado && (
-                <Boton
-                  variante="peligro"
-                  tamano="sm"
-                  icono={Trash2}
-                  disabled={!enLinea}
-                  onClick={() => quitar(d.clave)}
-                  aria-label={`Quitar ${d.etiqueta}`}
-                >
-                  Quitar
-                </Boton>
-              )}
+    <div>
+      <input ref={entrada} type="file" accept="application/pdf,image/jpeg,image/png" hidden onChange={alSeleccionar} />
+      <div className="docs-grid">
+        {tipos.map((t) => {
+          const d = docs.find((x) => x.tipoDocumentoId === t.id);
+          if (!d) return (
+            <div className="doc-fila falta" key={t.id}>
+              <span><strong>{t.nombre}</strong> · sin cargar</span>
+              <Boton tamano="sm" variante="contorno" icono={Upload} disabled={procesando} onClick={() => elegirArchivo(t)}>Subir</Boton>
             </div>
-            {errores[d.clave] && <Mensaje tipo="error">{errores[d.clave]}</Mensaje>}
-          </div>
-        );
-      })}
-    </>
+          );
+          return (
+            <div className="doc-fila" key={t.id}>
+              <div>
+                <strong>{t.nombre}</strong> <Insignia color="verde">Cargado</Insignia>
+                <div className="vc-meta">{d.nombre} · {d.formato} · {(d.tamano / 1024).toFixed(0)} KB · {formatearFecha(d.fechaCarga)}</div>
+                {d.archivoId && <ArchivoPerdido id={d.archivoId} />}
+                {d.nota && <div className="vc-meta">Nota: {d.nota}</div>}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <Boton tamano="sm" variante="contorno" icono={Eye} onClick={() => abrir(d, false)}>Ver</Boton>
+                <Boton tamano="sm" variante="contorno" icono={Download} onClick={() => abrir(d, true)}>Descargar</Boton>
+                <Boton tamano="sm" variante="contorno" icono={Upload} onClick={() => elegirArchivo(t)}>Reemplazar</Boton>
+                <Boton tamano="sm" variante="contorno" onClick={() => { setNota(d.nota ?? ''); setTipoElegido({ ...t, editarNota: d }); }}>Nota</Boton>
+                <Boton tamano="sm" variante="peligro" icono={Trash2} onClick={() => eliminar(d)} aria-label={`Eliminar ${t.nombre}`} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="vc-meta" style={{ marginTop: 10 }}>PDF, JPG o PNG de hasta {TAMANO_MAXIMO_DOCUMENTO_MB} MB. Las fotos se comprimen antes de guardarse. Solo sube documentos con la autorización del titular.</p>
+      <Boton tamano="sm" variante="contorno" icono={Plus} onClick={() => setNuevoTipo('')}>Agregar tipo de documento</Boton>
+
+      {nuevoTipo !== null && (
+        <Modal titulo="Nuevo tipo de documento" onCerrar={() => { setNuevoTipo(null); setErrorTipo(''); }} tamano="sm">
+          <CampoTexto etiqueta="Nombre del tipo" valor={nuevoTipo} onChange={setNuevoTipo} error={errorTipo} maxLength={80} />
+          <div className="form-actions"><Boton variante="contorno" onClick={() => setNuevoTipo(null)}>Cancelar</Boton><Boton onClick={agregarTipo}>Agregar</Boton></div>
+        </Modal>
+      )}
+      {tipoElegido?.editarNota && (
+        <Modal titulo="Nota del documento" onCerrar={() => setTipoElegido(null)} tamano="sm">
+          <CampoTexto etiqueta="Nota (opcional, máximo 255 caracteres)" valor={nota} onChange={setNota} multilinea rows={3} maxLength={255} />
+          <div className="form-actions"><Boton variante="contorno" onClick={() => setTipoElegido(null)}>Cancelar</Boton>
+            <Boton onClick={() => { a.editarNotaDocumento({ id: tipoElegido.editarNota.id, nota }); setTipoElegido(null); mostrarToast.exito('Nota guardada'); }}>Guardar</Boton></div>
+        </Modal>
+      )}
+    </div>
   );
+}
+
+// SYS-FR-119: avisa si el archivo de un documento ya no existe en el almacenamiento
+function ArchivoPerdido({ id }) {
+  const [perdido, setPerdido] = useState(null);
+  if (perdido === null) { leerArchivo(id).then((b) => setPerdido(!b)); return null; }
+  return perdido ? <div className="vc-meta" style={{ color: 'var(--rojo, #b42318)', display: 'flex', gap: 5, alignItems: 'center' }}><FileWarning size={13} /> No se encontró el archivo: súbelo de nuevo.</div> : null;
 }

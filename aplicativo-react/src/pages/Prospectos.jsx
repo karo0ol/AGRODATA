@@ -1,317 +1,158 @@
-// Prospectos: clientes potenciales aún no convertidos (M2 · SYS-FR-021 a 025).
-//   - Registro con información comercial y ubicación.                     (SYS-FR-021)
-//   - Clasificación por modelo de negocio y sector.                        (SYS-FR-022)
-//   - Impide registrar prospectos duplicados.                              (SYS-FR-023)
-//   - Registro de contactos y seguimientos de cada prospecto.              (SYS-FR-024)
-//   - Conversión a cliente conservando datos y seguimientos.               (SYS-FR-025)
-//
-// FORMA DE LOS DATOS (src/data/prospectos.js, array):
-//   { id, nombre, contacto, telefono, modeloNegocio, sector, departamento, municipio,
-//     seguimientos: [{ fecha: 'AAAA-MM-DD', nota }] }
-//
-// Y de src/data/catalogos.js se usan estas listas:
-//   departamentos: ['Cundinamarca', ...]
-//   municipiosPorDepartamento: { Cundinamarca: ['Facatativá', ...], ... }
-//   modelosNegocio: ['B2B', 'B2C', ...]      sectores: ['Flores', 'Café', ...]
+// Prospectos: posibles clientes (M2 · SYS-FR-021 a 025, 132, 150, 158, 159).
+//   - Datos mínimos: nombre, municipio (con departamento); NIT opcional; contacto genérico; ubicación GPS; modelo de negocio y sector.
+//   - Se evitan duplicados: por NIT, o por nombre + municipio si no hay NIT.
+//   - Contactos y seguimientos con fecha; se pueden programar visitas a un prospecto.
+//   - «Convertir en cliente» conserva datos, contactos, seguimientos y visitas. Un prospecto convertido NO se edita.
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Search, Plus, MessageSquarePlus, UserCheck } from 'lucide-react';
+import { Plus, MapPin, CalendarPlus, UserCheck, UserX, Pencil } from 'lucide-react';
+import { useDatos } from '../hooks/useDatos.js';
+import { useConexion } from '../hooks/useConexion.js';
 import { useToast } from '../hooks/useToast.js';
-import { prospectos as prospectosIniciales } from '../data/prospectos.js';
-import { departamentos, municipiosPorDepartamento, modelosNegocio, sectores } from '../data/catalogos.js';
+import { useGuardando } from '../hooks/useGuardando.js';
+import Boton from '../components/ui/Boton.jsx';
+import Insignia from '../components/ui/Insignia.jsx';
 import Modal from '../components/ui/Modal.jsx';
+import CampoTexto from '../components/ui/CampoTexto.jsx';
+import CampoSelect from '../components/ui/CampoSelect.jsx';
+import AvisoPersonas from '../components/ui/AvisoPersonas.jsx';
+import EstadoVacio from '../components/ui/EstadoVacio.jsx';
+import FormularioCliente from '../components/clientes/FormularioCliente.jsx';
+import FormularioVisita from '../components/agenda/FormularioVisita.jsx';
+import { MODELOS_NEGOCIO, SECTORES } from '../data/catalogos.js';
+import { NOMBRES_DEPARTAMENTOS, municipiosDe } from '../data/divipola.js';
+import { obtenerUbicacion } from '../utils/dispositivo.js';
+import { formatearFecha } from '../utils/fechas.js';
+import { normalizarTexto } from '../utils/texto.js';
 
-// Formulario vacío: se usa al abrir "Nuevo prospecto"
-const VACIO = {
-  nombre: '', contacto: '', telefono: '',
-  modeloNegocio: '', sector: '', departamento: '', municipio: '',
-};
+function FormularioProspecto({ prospecto = null, onCerrar }) {
+  const { a } = useDatos();
+  const mostrarToast = useToast();
+  const [guardando, protegido] = useGuardando();
+  const [f, setF] = useState({ nombre: prospecto?.nombre ?? '', nit: prospecto?.nit ?? '', telefono: prospecto?.telefono ?? '', correo: prospecto?.correo ?? '', departamento: prospecto?.departamento ?? '', municipio: prospecto?.municipio ?? '', modeloNegocio: prospecto?.modeloNegocio ?? '', sector: prospecto?.sector ?? '' });
+  const [errores, setErrores] = useState({});
+  const set = (k) => (v) => { setF((p) => ({ ...p, [k]: v, ...(k === 'departamento' ? { municipio: '' } : {}) })); setErrores((e) => ({ ...e, [k]: undefined })); };
+  const guardar = protegido((e) => {
+    e.preventDefault();
+    const r = prospecto ? a.editarProspecto({ id: prospecto.id, ...f }) : a.crearProspecto(f);
+    if (!r.ok) { setErrores(r.errores ?? {}); if (!r.errores) mostrarToast.error(r.error); return; }
+    mostrarToast.exito(prospecto ? 'Prospecto actualizado' : 'Prospecto creado'); onCerrar();
+  });
+  return (
+    <Modal titulo={prospecto ? 'Editar prospecto' : 'Nuevo prospecto'} onCerrar={onCerrar} tamano="md">
+      <form onSubmit={guardar} noValidate>
+        <CampoTexto etiqueta="Nombre del prospecto" valor={f.nombre} onChange={set('nombre')} requerido error={errores.nombre} maxLength={150} />
+        <div className="form-grid">
+          <CampoSelect etiqueta="Departamento" valor={f.departamento} onChange={set('departamento')} opciones={NOMBRES_DEPARTAMENTOS} requerido error={errores.departamento} />
+          <CampoSelect etiqueta="Municipio" valor={f.municipio} onChange={set('municipio')} opciones={f.departamento ? municipiosDe(f.departamento) : []} requerido error={errores.municipio} disabled={!f.departamento} />
+          <CampoTexto etiqueta="NIT (opcional, sin DV)" valor={f.nit} onChange={set('nit')} error={errores.nit} inputMode="numeric" />
+          <CampoTexto etiqueta="Teléfono genérico de la empresa" valor={f.telefono} onChange={set('telefono')} tipo="tel" />
+          <CampoTexto etiqueta="Correo genérico de la empresa" valor={f.correo} onChange={set('correo')} tipo="email" />
+          <CampoSelect etiqueta="Modelo de negocio" valor={f.modeloNegocio} onChange={set('modeloNegocio')} opciones={MODELOS_NEGOCIO} />
+          <CampoSelect etiqueta="Sector" valor={f.sector} onChange={set('sector')} opciones={SECTORES} />
+        </div>
+        <AvisoPersonas>Las personas de contacto se agregan aparte, en la ficha del prospecto.</AvisoPersonas>
+        <div className="form-actions"><Boton variante="contorno" onClick={onCerrar}>Cancelar</Boton><Boton type="submit" cargando={guardando}>{prospecto ? 'Guardar cambios' : 'Crear prospecto'}</Boton></div>
+      </form>
+    </Modal>
+  );
+}
 
-// Para comparar nombres sin importar mayúsculas, tildes ni espacios sobrantes
-const normalizar = (t) =>
-  t.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+function DetalleProspecto({ id, onCerrar, onConvertir, onVisita, onEditar }) {
+  const { estado, a, anonimizarRegistro } = useDatos();
+  const { requiereConexion } = useConexion();
+  const mostrarToast = useToast();
+  const p = estado.prospectos.find((x) => x.id === id);
+  const [contacto, setContacto] = useState({ nombre: '', cargo: '', telefono: '' });
+  const [nota, setNota] = useState('');
+  const [fecha, setFecha] = useState('');
+  if (!p) return null;
+  const visitas = estado.actividades.filter((x) => x.prospectoId === id).sort((x, y) => y.fecha.localeCompare(x.fecha));
+  const convertido = Boolean(p.clienteId);
+  const ubicar = async () => {
+    const u = await obtenerUbicacion();
+    if (!u.ok) { mostrarToast.error(u.error); return; }
+    a.guardarUbicacion({ tabla: 'prospectos', id, latitud: u.latitud, longitud: u.longitud }); mostrarToast.exito('Ubicación guardada');
+  };
+  return (
+    <Modal titulo={p.nombre} onCerrar={onCerrar} tamano="lg">
+      {convertido && <div className="banner-info">Este prospecto ya es cliente (convertido el {formatearFecha(p.fechaConversion)}). Sus datos se editan en la ficha del cliente.</div>}
+      <p className="vc-meta">{p.municipio}, {p.departamento}{p.nit ? ` · NIT ${p.nit}${p.dv ? '-' + p.dv : ''}` : ''} · {p.modeloNegocio || 'Sin modelo de negocio'} · {p.sector || 'Sin sector'}</p>
+      <p className="vc-meta">{p.telefono} {p.correo}</p>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
+        {!convertido && <Boton tamano="sm" icono={UserCheck} onClick={onConvertir}>Convertir en cliente</Boton>}
+        {!convertido && <Boton tamano="sm" variante="contorno" icono={Pencil} onClick={onEditar}>Editar</Boton>}
+        {!convertido && <Boton tamano="sm" variante="contorno" icono={CalendarPlus} onClick={onVisita}>Programar visita</Boton>}
+        {!convertido && <Boton tamano="sm" variante="contorno" icono={MapPin} onClick={ubicar}>{p.latitud != null ? 'Reemplazar ubicación' : 'Guardar ubicación'}</Boton>}
+        <Boton tamano="sm" variante="peligro" icono={UserX} onClick={async () => { if (!requiereConexion('Anonimizar un prospecto')) return; if (window.confirm('¿Anonimizar este prospecto? Se eliminan sus datos personales y no se puede deshacer.')) { await anonimizarRegistro('prospecto', id); mostrarToast('Prospecto anonimizado'); onCerrar(); } }}>Anonimizar</Boton>
+      </div>
+
+      <h4>Personas de contacto</h4>
+      {p.contactos.length === 0 && <p className="vc-meta">Sin personas de contacto.</p>}
+      {p.contactos.map((c) => <div className="timeline-item" key={c.id}><strong>{c.nombre}</strong> · {c.cargo} · {c.telefono}</div>)}
+      {!convertido && (
+        <div className="form-grid" style={{ marginTop: 8 }}>
+          <CampoTexto etiqueta="Nombre" valor={contacto.nombre} onChange={(v) => setContacto({ ...contacto, nombre: v })} />
+          <CampoTexto etiqueta="Cargo" valor={contacto.cargo} onChange={(v) => setContacto({ ...contacto, cargo: v })} />
+          <CampoTexto etiqueta="Teléfono" tipo="tel" valor={contacto.telefono} onChange={(v) => setContacto({ ...contacto, telefono: v })} />
+          <Boton tamano="sm" icono={Plus} onClick={() => { const r = a.agregarContactoProspecto({ id, ...contacto }); r.ok ? setContacto({ nombre: '', cargo: '', telefono: '' }) : mostrarToast.error(r.error); }}>Agregar contacto</Boton>
+        </div>
+      )}
+
+      <h4 style={{ marginTop: 16 }}>Seguimientos</h4>
+      {p.seguimientos.length === 0 && <p className="vc-meta">Sin seguimientos.</p>}
+      {p.seguimientos.map((s) => <div className="timeline-item" key={s.id}><strong>{formatearFecha(s.fecha)}</strong> · {s.notas || '(texto eliminado)'}</div>)}
+      {!convertido && (
+        <>
+          <div className="form-grid" style={{ marginTop: 8 }}>
+            <CampoTexto etiqueta="Fecha (vacío = hoy)" tipo="date" valor={fecha} onChange={setFecha} />
+            <CampoTexto etiqueta="Qué se habló o acordó" valor={nota} onChange={setNota} multilinea rows={2} />
+          </div>
+          <AvisoPersonas />
+          <Boton tamano="sm" icono={Plus} onClick={() => { const r = a.agregarSeguimientoProspecto({ id, fecha, notas: nota }); r.ok ? (setNota(''), setFecha('')) : mostrarToast.error(r.error); }}>Agregar seguimiento</Boton>
+        </>
+      )}
+
+      {visitas.length > 0 && <><h4 style={{ marginTop: 16 }}>Visitas</h4>{visitas.map((v) => <div className="timeline-item" key={v.id}><strong>{formatearFecha(v.fecha)}</strong> · {v.objetivo} <Insignia color="gris">{v.estado}</Insignia></div>)}</>}
+    </Modal>
+  );
+}
 
 export default function Prospectos() {
-  const navigate = useNavigate();
-  const mostrarToast = useToast();
+  const { estado, hoy } = useDatos();
+  const [texto, setTexto] = useState('');
+  const [form, setForm] = useState(null);       // { prospecto? }
+  const [detalle, setDetalle] = useState(null);
+  const [conv, setConv] = useState(null);          // { id, fecha, paso: 'fecha' | 'formulario' }
+  const [visita, setVisita] = useState(null);
 
-  const [lista, setLista] = useState(prospectosIniciales);
-  const [busqueda, setBusqueda] = useState('');
-  const [modelo, setModelo] = useState('');
-  const [sector, setSector] = useState('');
-
-  const [verFormulario, setVerFormulario] = useState(false);
-  const [datos, setDatos] = useState(VACIO);
-  const [error, setError] = useState('');
-
-  const [idSeguimiento, setIdSeguimiento] = useState(null);   // prospecto abierto en "Seguimientos"
-  const [nota, setNota] = useState('');
-  const [aConvertir, setAConvertir] = useState(null);         // prospecto que se va a convertir
-
-  // El prospecto de seguimientos se busca en la lista para ver siempre sus datos al día
-  const prospectoSeg = lista.find((p) => p.id === idSeguimiento);
-
-  // ----- FILTRADO -----
-  const texto = normalizar(busqueda);
-  const filtrados = lista.filter(
-    (p) =>
-      (texto === '' || normalizar(p.nombre).includes(texto) || normalizar(p.contacto).includes(texto)) &&
-      (modelo === '' || p.modeloNegocio === modelo) &&
-      (sector === '' || p.sector === sector),
-  );
-
-  // ----- FORMULARIO -----
-  const cambiarCampo = (campo) => (e) => {
-    const valor = e.target.value;
-    // Al cambiar de departamento se borra el municipio, porque ya no corresponde
-    setDatos((d) => ({ ...d, [campo]: valor, ...(campo === 'departamento' ? { municipio: '' } : {}) }));
-  };
-
-  const abrirFormulario = () => {
-    setDatos(VACIO);
-    setError('');
-    setVerFormulario(true);
-  };
-
-  const guardar = (e) => {
-    e.preventDefault();
-
-    // SYS-FR-023: no se permiten duplicados (mismo nombre o mismo teléfono)
-    const duplicado = lista.find(
-      (p) =>
-        normalizar(p.nombre) === normalizar(datos.nombre) ||
-        (datos.telefono.trim() !== '' && p.telefono.replace(/\D/g, '') === datos.telefono.replace(/\D/g, '')),
-    );
-    if (duplicado) {
-      setError(`Ya existe un prospecto registrado como «${duplicado.nombre}». Revisa el nombre o el teléfono.`);
-      return;
-    }
-
-    const nuevo = { ...datos, id: 'P' + Date.now(), seguimientos: [] };
-    setLista([nuevo, ...lista]);
-    setVerFormulario(false);
-    mostrarToast('Prospecto registrado correctamente');
-  };
-
-  // ----- SEGUIMIENTOS (SYS-FR-024) -----
-  const agregarSeguimiento = (e) => {
-    e.preventDefault();
-    if (nota.trim() === '') return;
-    const hoy = new Date().toLocaleDateString('en-CA');
-    setLista(lista.map((p) =>
-      p.id === idSeguimiento
-        ? { ...p, seguimientos: [{ fecha: hoy, nota: nota.trim() }, ...p.seguimientos] }
-        : p,
-    ));
-    setNota('');
-    mostrarToast('Seguimiento registrado');
-  };
-
-  // ----- CONVERSIÓN A CLIENTE (SYS-FR-025) -----
-  const convertir = () => {
-    const p = aConvertir;
-    // Se arma el cliente con los datos del prospecto y se conservan sus seguimientos
-    const cliente = {
-      id: 'C' + Date.now(),
-      nombre: p.nombre,
-      nit: '',
-      zona: p.municipio,
-      departamento: p.departamento,
-      municipio: p.municipio,
-      tipo: p.modeloNegocio === 'B2C' ? 'B2C' : 'B2B',
-      estado: 'Activo',
-      documentos: { rut: false, camara: false, cedula: false, banco: false },
-      ultimaVisita: new Date().toLocaleDateString('en-CA'),
-      seguimientos: p.seguimientos,
-    };
-    console.log('Cliente creado desde prospecto:', cliente);   // en el prototipo no se guarda en un servidor
-    setLista(lista.filter((x) => x.id !== p.id));
-    setAConvertir(null);
-    mostrarToast(`${p.nombre} ahora es cliente`);
-    navigate('/clientes');
-  };
+  const lista = estado.prospectos.filter((p) => !p.anonimizadoEn).filter((p) => !texto || normalizarTexto(p.nombre).includes(normalizarTexto(texto)) || p.nit.includes(texto.replace(/\D/g, '') || '§'))
+    .sort((x, y) => Number(Boolean(x.clienteId)) - Number(Boolean(y.clienteId)) || x.nombre.localeCompare(y.nombre, 'es'));
+  const prospConvertir = conv && estado.prospectos.find((p) => p.id === conv.id);
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h2>Prospectos</h2>
-          <div className="subtitle">{filtrados.length} de {lista.length} prospectos</div>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={abrirFormulario}>
-          <Plus size={16} /> Nuevo prospecto
-        </button>
-      </div>
-
-      {/* ----- BÚSQUEDA Y FILTROS ----- */}
-      <div className="toolbar">
-        <div className="toolbar-left">
-          <div className="search-wrap">
-            <Search />
-            <input
-              type="search"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar por nombre o contacto"
-              aria-label="Buscar prospecto"
-            />
-          </div>
-          <select className="month-select" value={modelo} onChange={(e) => setModelo(e.target.value)} aria-label="Filtrar por modelo de negocio">
-            <option value="">Todos los modelos</option>
-            {modelosNegocio.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-          <select className="month-select" value={sector} onChange={(e) => setSector(e.target.value)} aria-label="Filtrar por sector">
-            <option value="">Todos los sectores</option>
-            {sectores.map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-        </div>
-      </div>
-
-      {/* ----- TABLA ----- */}
-      <div className="card">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Prospecto</th><th>Modelo</th><th>Sector</th><th>Contacto</th><th>Seguimientos</th><th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtrados.length === 0 && (
-                <tr><td colSpan={6}>No se encontraron prospectos con esos criterios.</td></tr>
-              )}
-              {filtrados.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <strong>{p.nombre}</strong>
-                    <div className="cr-code">{p.municipio}, {p.departamento}</div>
-                  </td>
-                  <td><span className="pill pill-morado">{p.modeloNegocio}</span></td>
-                  <td>{p.sector}</td>
-                  <td>{p.contacto}<div className="cr-code">{p.telefono}</div></td>
-                  <td>{p.seguimientos.length}</td>
-                  <td>
-                    <div className="vc-actions">
-                      <button type="button" className="btn btn-sm btn-outline" onClick={() => setIdSeguimiento(p.id)}>
-                        <MessageSquarePlus size={14} /> Seguimientos
-                      </button>
-                      <button type="button" className="btn btn-sm btn-dark" onClick={() => setAConvertir(p)}>
-                        <UserCheck size={14} /> Convertir
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* ----- VENTANA: NUEVO PROSPECTO ----- */}
-      {verFormulario && (
-        <Modal titulo="Nuevo prospecto" onCerrar={() => setVerFormulario(false)}>
-          <form onSubmit={guardar}>
-            {error && <div className="banner-warn" role="alert">{error}</div>}
-
-            <div className="form-grid">
-              <div className="fld">
-                <label htmlFor="pro-nombre">Empresa o finca *</label>
-                <input id="pro-nombre" value={datos.nombre} onChange={cambiarCampo('nombre')} required />
-              </div>
-              <div className="fld">
-                <label htmlFor="pro-contacto">Persona de contacto *</label>
-                <input id="pro-contacto" value={datos.contacto} onChange={cambiarCampo('contacto')} required />
-              </div>
-              <div className="fld">
-                <label htmlFor="pro-tel">Teléfono *</label>
-                <input id="pro-tel" type="tel" value={datos.telefono} onChange={cambiarCampo('telefono')} required />
-              </div>
-              <div className="fld">
-                <label htmlFor="pro-modelo">Modelo de negocio *</label>
-                <select id="pro-modelo" value={datos.modeloNegocio} onChange={cambiarCampo('modeloNegocio')} required>
-                  <option value="">Selecciona…</option>
-                  {modelosNegocio.map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
-              </div>
-              <div className="fld">
-                <label htmlFor="pro-sector">Sector *</label>
-                <select id="pro-sector" value={datos.sector} onChange={cambiarCampo('sector')} required>
-                  <option value="">Selecciona…</option>
-                  {sectores.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-              {/* Departamento y municipio salen de listas, sin texto libre (SYS-FR-009) */}
-              <div className="fld">
-                <label htmlFor="pro-depto">Departamento *</label>
-                <select id="pro-depto" value={datos.departamento} onChange={cambiarCampo('departamento')} required>
-                  <option value="">Selecciona…</option>
-                  {departamentos.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
-              </div>
-              <div className="fld">
-                <label htmlFor="pro-muni">Municipio *</label>
-                <select id="pro-muni" value={datos.municipio} onChange={cambiarCampo('municipio')} required disabled={!datos.departamento}>
-                  <option value="">{datos.departamento ? 'Selecciona…' : 'Primero elige el departamento'}</option>
-                  {(municipiosPorDepartamento[datos.departamento] ?? []).map((m) => <option key={m} value={m}>{m}</option>)}
-                </select>
-              </div>
-            </div>
-
-            <div className="form-actions">
-              <button type="button" className="btn btn-outline" onClick={() => setVerFormulario(false)}>Cancelar</button>
-              <button type="submit" className="btn btn-primary">Guardar prospecto</button>
-            </div>
-          </form>
+      <div className="page-head"><div><h2>Prospectos</h2><div className="subtitle">{lista.filter((p) => !p.clienteId).length} abierto(s) · {lista.filter((p) => p.clienteId).length} convertido(s)</div></div><Boton icono={Plus} onClick={() => setForm({})}>Nuevo prospecto</Boton></div>
+      <div className="toolbar"><div className="toolbar-left"><input aria-label="Buscar prospecto" placeholder="Buscar por nombre o NIT…" value={texto} onChange={(e) => setTexto(e.target.value)} /></div></div>
+      {lista.length === 0 ? <EstadoVacio titulo="No hay prospectos" descripcion="Crea el primero con el botón «Nuevo prospecto»." /> : (
+        <div className="card" style={{ padding: 0 }}><div className="table-wrap"><table>
+          <thead><tr><th>Prospecto</th><th>Municipio</th><th>Modelo / sector</th><th>Seguimientos</th><th>Estado</th></tr></thead>
+          <tbody>{lista.map((p) => (
+            <tr key={p.id} onClick={() => setDetalle(p.id)} style={{ cursor: 'pointer' }}>
+              <td><strong>{p.nombre}</strong><div className="vc-meta">{p.nit ? `NIT ${p.nit}` : 'Sin NIT'}</div></td><td>{p.municipio}, {p.departamento}</td><td>{p.modeloNegocio || '—'} · {p.sector || '—'}</td><td>{p.seguimientos.length}</td>
+              <td>{p.clienteId ? <Insignia color="morado">Convertido</Insignia> : <Insignia color="verde">Abierto</Insignia>}</td>
+            </tr>))}</tbody></table></div></div>
+      )}
+      {form && <FormularioProspecto prospecto={form.prospecto} onCerrar={() => setForm(null)} />}
+      {detalle && !form && !conv && !visita && <DetalleProspecto id={detalle} onCerrar={() => setDetalle(null)} onConvertir={() => setConv({ id: detalle, fecha: hoy, paso: 'fecha' })} onVisita={() => setVisita(detalle)} onEditar={() => setForm({ prospecto: estado.prospectos.find((p) => p.id === detalle) })} />}
+      {conv?.paso === 'fecha' && (
+        <Modal titulo="Fecha de conversión" onCerrar={() => setConv(null)} tamano="sm">
+          <CampoTexto etiqueta="¿Cuándo se convirtió en cliente?" tipo="date" valor={conv.fecha} onChange={(v) => setConv({ ...conv, fecha: v })} max={hoy} ayuda="Hoy o una fecha anterior. De aquí se cuentan los controles a 3 y 6 meses." />
+          <div className="form-actions"><Boton variante="contorno" onClick={() => setConv(null)}>Cancelar</Boton><Boton disabled={!conv.fecha} onClick={() => setConv({ ...conv, paso: 'formulario' })}>Continuar</Boton></div>
         </Modal>
       )}
-
-      {/* ----- VENTANA: SEGUIMIENTOS ----- */}
-      {prospectoSeg && (
-        <Modal titulo={`Seguimientos · ${prospectoSeg.nombre}`} onCerrar={() => { setIdSeguimiento(null); setNota(''); }}>
-          <form onSubmit={agregarSeguimiento}>
-            <div className="fld">
-              <label htmlFor="seg-nota">Nuevo contacto o seguimiento</label>
-              <textarea
-                id="seg-nota"
-                rows={3}
-                value={nota}
-                onChange={(e) => setNota(e.target.value)}
-                placeholder="¿Qué se habló o qué se acordó?"
-              />
-            </div>
-            <div className="form-actions">
-              <button type="submit" className="btn btn-primary" disabled={nota.trim() === ''}>Agregar</button>
-            </div>
-          </form>
-
-          <div className="section-label" style={{ marginTop: 18 }}>Historial</div>
-          {prospectoSeg.seguimientos.length === 0 && <p>Aún no hay seguimientos registrados.</p>}
-          {prospectoSeg.seguimientos.map((s, i) => (
-            <div className="timeline-item" key={i}>
-              <div className="ti-dot"></div>
-              <div>
-                <div className="ti-title">{s.nota}</div>
-                <div className="ti-date">{s.fecha}</div>
-              </div>
-            </div>
-          ))}
-        </Modal>
-      )}
-
-      {/* ----- VENTANA: CONFIRMAR CONVERSIÓN ----- */}
-      {aConvertir && (
-        <Modal titulo="Convertir en cliente" onCerrar={() => setAConvertir(null)}>
-          <p style={{ marginBottom: 16 }}>
-            <strong>{aConvertir.nombre}</strong> pasará a la lista de clientes conservando sus datos
-            y sus {aConvertir.seguimientos.length} seguimiento(s). Después podrás completar su NIT y documentos.
-          </p>
-          <div className="form-actions">
-            <button type="button" className="btn btn-outline" onClick={() => setAConvertir(null)}>Cancelar</button>
-            <button type="button" className="btn btn-primary" onClick={convertir}>Sí, convertir</button>
-          </div>
-        </Modal>
-      )}
+      {conv?.paso === 'formulario' && prospConvertir && <FormularioCliente prospecto={prospConvertir} fechaConversion={conv.fecha} onCerrar={() => setConv(null)} onGuardado={() => setDetalle(null)} />}
+      {visita && <FormularioVisita prospectoId={visita} onCerrar={() => setVisita(null)} />}
     </>
   );
 }

@@ -6,12 +6,16 @@
 //
 // Alertas lo dibuja dentro de una <div className="card">.
 
+import { Link } from 'react-router-dom';
 import Insignia from '../ui/Insignia.jsx';
 
 const TIPOS = {
   visita: { texto: 'Visita', color: 'verde' },
   compromiso: { texto: 'Compromiso', color: 'amarillo' },
   seguimiento: { texto: 'Seguimiento', color: 'morado' },
+  actividad: { texto: 'Mi agenda', color: 'gris' },
+  sinregistrar: { texto: 'Sin registrar', color: 'rojo' },
+  conflicto: { texto: 'Con conflicto', color: 'rojo' },
 };
 
 // '2026-11-16' → 'lunes, 16 de noviembre de 2026'
@@ -41,8 +45,8 @@ export default function DetalleDia({ fecha, eventos }) {
         return (
           <div className="visit-card" key={i}>
             <div className="vc-info">
-              <div className="vc-name">{e.titulo}</div>
-              <div className="vc-meta">{e.detalle}{e.hora ? ` · ${e.hora}` : ''}</div>
+              <div className="vc-name">{e.enlace ? <Link to={e.enlace}>{e.titulo}</Link> : e.titulo}</div>
+              <div className="vc-meta">{e.detalle}{e.hora ? ` · ${e.hora}` : ''}{e.estado ? ` · ${e.estado}` : ''}</div>
             </div>
             <Insignia color={tipo.color}>{tipo.texto}</Insignia>
           </div>

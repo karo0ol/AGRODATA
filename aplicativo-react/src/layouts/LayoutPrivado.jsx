@@ -15,6 +15,7 @@ import { useAuth } from '../hooks/useAuth.js';
 import Sidebar from '../components/layout/Sidebar.jsx';
 import Header from '../components/layout/Header.jsx';
 import NavegacionMovil from '../components/layout/NavegacionMovil.jsx';
+import AvisoNotificaciones from '../components/layout/AvisoNotificaciones.jsx';
 
 export default function LayoutPrivado() {
   const { usuario } = useAuth();
@@ -37,6 +38,7 @@ export default function LayoutPrivado() {
         {/* Zona de contenido: aquí cambia la pantalla según la ruta.
             Si la URL es /clientes, <Outlet /> dibuja la página Clientes. */}
         <main className="content">
+          <AvisoNotificaciones />
           <Outlet />
         </main>
       </div>

@@ -1,0 +1,16 @@
+{
+  "name": "AgroData CRM",
+  "short_name": "AgroData",
+  "description": "Gestión comercial para representantes técnicos comerciales del sector agro, con funcionamiento sin conexión.",
+  "lang": "es-CO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1f5f3b",
+  "theme_color": "#1f5f3b",
+  "icons": [
+    { "src": "/img/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/img/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

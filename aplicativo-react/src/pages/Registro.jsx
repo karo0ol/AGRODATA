@@ -1,133 +1,72 @@
-// Registro: crear una cuenta de RTC con correo y contraseña (M1 · SYS-FR-001).
-// La cuenta queda SIN verificar y pasa a VerificarCorreo (SYS-FR-002).
+// Registro: crear la cuenta del RTC (M1 · SYS-FR-001, SYS-SEC-003 y 014).
+// Exige aceptar la política de datos personales y declarar que se cuenta con la autorización de los
+// clientes, prospectos y contactos. Se guardan la fecha y la versión de la política aceptada.
+// La cuenta queda SIN verificar hasta confirmar el enlace del correo (SYS-FR-002).
 
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { UserPlus } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth.js';
+import { useGuardando } from '../hooks/useGuardando.js';
+import { VERSION_POLITICA } from '../data/catalogos.js';
 import CampoClave from '../components/ui/CampoClave.jsx';
 
 export default function Registro() {
   const { registrar } = useAuth();
   const navigate = useNavigate();
+  const [guardando, protegido] = useGuardando();
 
-  // ----- ESTADO: un useState por cada campo del formulario -----
   const [nombre, setNombre] = useState('');
   const [correo, setCorreo] = useState('');
   const [clave, setClave] = useState('');
   const [confirmar, setConfirmar] = useState('');
-  const [acepta, setAcepta] = useState(false);   // casilla de la Ley 1581: true / false
+  const [acepta, setAcepta] = useState(false);
+  const [declara, setDeclara] = useState(false);
   const [error, setError] = useState('');
 
-  const enviar = (e) => {
+  const enviar = protegido(async (e) => {
     e.preventDefault();
-
-    // ----- VALIDACIONES, una por una, con mensajes claros en español (SYS-US-006) -----
-    // Cada "return" detiene el envío y deja el error en pantalla.
-    if (clave.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres.');
-      return;
-    }
-    if (clave !== confirmar) {
-      setError('Las contraseñas no coinciden. Escríbelas de nuevo.');
-      return;
-    }
-    if (!acepta) {
-      setError('Debes aceptar el tratamiento de datos personales para crear tu cuenta.');
-      return;
-    }
-
-    // Crea la cuenta (simulada). Falla si ese correo ya estaba registrado.
-    const resultado = registrar({ nombre, correo, clave });
-    if (!resultado.ok) {
-      setError(resultado.error);
-      return;
-    }
-
-    // Todo bien: pasa a verificar el correo.
-    // "state" envía el correo a la otra pantalla sin ponerlo en la dirección.
+    if (clave !== confirmar) { setError('Las contraseñas no coinciden. Escríbelas de nuevo.'); return; }
+    const r = await registrar({ nombre, correo, clave, acepta, declara });
+    if (!r.ok) { setError(r.error); return; }
     navigate('/verificar-correo', { state: { correo } });
-  };
+  });
 
   return (
     <div className="login-box">
-      <div className="brand">
-        <div className="logo-mark">🌱</div>
-        <h1>AgroData</h1>
-      </div>
+      <div className="brand"><div className="logo-mark">🌱</div><h1>AgroData</h1></div>
       <h2>Crea tu cuenta</h2>
       <p className="sub">Regístrate con tu correo para empezar a gestionar tu cartera</p>
-
       {error && <div className="form-error" role="alert">{error}</div>}
 
-      <form onSubmit={enviar}>
+      <form onSubmit={enviar} noValidate>
         <div className="field">
           <label htmlFor="reg-nombre">Nombre completo</label>
-          <div className="input-wrap">
-            <input
-              id="reg-nombre"
-              type="text"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              placeholder="Tu nombre y apellido"
-              autoComplete="name"
-              required
-            />
-          </div>
+          <div className="input-wrap"><input id="reg-nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Tu nombre y apellido" autoComplete="name" required /></div>
         </div>
-
         <div className="field">
           <label htmlFor="reg-correo">Correo electrónico</label>
-          <div className="input-wrap">
-            <input
-              id="reg-correo"
-              type="email"
-              value={correo}
-              onChange={(e) => setCorreo(e.target.value)}
-              placeholder="nombre@correo.com"
-              autoComplete="email"
-              required
-            />
-          </div>
+          <div className="input-wrap"><input id="reg-correo" type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="nombre@correo.com" autoComplete="email" required /></div>
         </div>
+        <CampoClave id="reg-clave" etiqueta="Contraseña (mínimo 10 caracteres, con letras y números)" valor={clave} onChange={setClave} autoComplete="new-password" minLength={10} />
+        <CampoClave id="reg-confirmar" etiqueta="Confirmar contraseña" valor={confirmar} onChange={setConfirmar} autoComplete="new-password" minLength={10} />
 
-        {/* Dos campos de contraseña: la clave y su confirmación */}
-        <CampoClave
-          id="reg-clave"
-          etiqueta="Contraseña (mínimo 8 caracteres)"
-          valor={clave}
-          onChange={setClave}
-          autoComplete="new-password"
-          minLength={8}
-        />
-        <CampoClave
-          id="reg-confirmar"
-          etiqueta="Confirmar contraseña"
-          valor={confirmar}
-          onChange={setConfirmar}
-          autoComplete="new-password"
-          minLength={8}
-        />
-
-        {/* Consentimiento de datos personales (Ley 1581 de 2012).
-            En una casilla se usa "checked" y "e.target.checked" (no "value"). */}
         <div className="privacy-check">
-          <input
-            id="reg-acepta"
-            type="checkbox"
-            checked={acepta}
-            onChange={(e) => setAcepta(e.target.checked)}
-          />
+          <input id="reg-acepta" type="checkbox" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} />
           <label htmlFor="reg-acepta">
-            Autorizo el tratamiento de mis datos personales conforme a la Ley 1581 de 2012.
+            Acepto la <Link to="/politica" target="_blank">política de tratamiento de datos personales</Link> (versión {VERSION_POLITICA}), que informa que los datos se almacenan en servidores en el exterior (São Paulo, Brasil)
+            y que los correos se envían desde una cuenta de Gmail.
+          </label>
+        </div>
+        <div className="privacy-check">
+          <input id="reg-declara" type="checkbox" checked={declara} onChange={(e) => setDeclara(e.target.checked)} />
+          <label htmlFor="reg-declara">
+            Declaro que soy el responsable del tratamiento y que cuento con la autorización de mis clientes, prospectos y personas de contacto para tratar sus datos (Ley 1581 de 2012).
           </label>
         </div>
 
-        <button type="submit" className="btn btn-primary">
-          <UserPlus size={16} /> Crear cuenta
-        </button>
+        <button type="submit" className="btn btn-primary" disabled={guardando}><UserPlus size={16} /> {guardando ? 'Creando…' : 'Crear cuenta'}</button>
       </form>
-
       <Link className="forgot-link" to="/login">← Ya tengo cuenta, iniciar sesión</Link>
     </div>
   );

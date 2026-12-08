@@ -6,10 +6,10 @@
 // useAuth debe devolver { usuario, cerrarSesion }.
 //   usuario: { nombre, ... }
 
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.js';
-import { useToast } from '../../hooks/useToast.js';
+import { useSalida } from './SalidaSesion.jsx';
 import { GRUPOS_MENU } from './menu.js';
 
 // "Karol Tatiana Delgado" -> "KT"
@@ -17,15 +17,8 @@ const iniciales = (nombre = '') =>
   nombre.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
 
 export default function Sidebar() {
-  const { usuario, cerrarSesion } = useAuth();
-  const mostrarToast = useToast();
-  const navigate = useNavigate();
-
-  const salir = () => {
-    cerrarSesion();
-    navigate('/login');
-    mostrarToast('Sesión cerrada');
-  };
+  const { usuario } = useAuth();
+  const { pedirSalida, modalSalida } = useSalida();
 
   return (
     <aside className="sidebar" aria-label="Menú principal">
@@ -63,10 +56,11 @@ export default function Sidebar() {
       </nav>
 
       <div className="logout-wrap">
-        <button type="button" className="logout-btn" onClick={salir}>
+        <button type="button" className="logout-btn" onClick={pedirSalida}>
           <LogOut size={17} /> Cerrar sesión
         </button>
       </div>
+      {modalSalida}
     </aside>
   );
 }

@@ -20,6 +20,9 @@ const TIPOS = {
   visita: { singular: 'visita', plural: 'visitas' },
   compromiso: { singular: 'compromiso', plural: 'compromisos' },
   seguimiento: { singular: 'seguimiento', plural: 'seguimientos' },
+  actividad: { singular: 'congreso o vacaciones', plural: 'congresos o vacaciones' },
+  sinregistrar: { singular: 'visita sin registrar', plural: 'visitas sin registrar' },
+  conflicto: { singular: 'visita con conflicto', plural: 'visitas con conflicto' },
 };
 
 export default function CalendarioMensual({

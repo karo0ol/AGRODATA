@@ -1,160 +1,69 @@
-// FormularioVenta: formulario para registrar una venta (se abre dentro de un Modal).
-//   - Al elegir el producto, el precio se rellena con el del catálogo,
-//     pero el RTC puede cambiarlo para esta venta.
-//   - Valor de la venta = cantidad × precio unitario.
-//   - Si no hay precio, la venta se guarda sin valor (SYS-FR-047).
+// FormularioVenta: registrar o editar una venta (M5 · SYS-FR-048 a 051, 113, 147).
+// La venta se registra con «Cerrar venta» (SYS-FR-051): la fecha no puede ser futura, la cantidad se digita en ENVASES y el
+// valor = cantidad × precio de la presentación (si no tiene precio queda «sin valor»).
+// Efectos: el cliente pasa a «activo» y el producto a «en uso», avisando al RTC. El botón se bloquea mientras guarda para no duplicar.
 //
-// onGuardar recibe { clienteId, productoId, cantidad, precioUnitario, fecha }
-//   precioUnitario: número, o null si se dejó vacío.
-//
-// PROPS OPCIONALES (para CERRAR UNA VENTA desde una oportunidad):
-//   inicial:       { clienteId, productoId, cantidad } con lo que ya se sabe de la oportunidad
-//   bloquear:      true = el cliente y el producto no se pueden cambiar
-//   textoGuardar:  texto del botón (por defecto 'Guardar venta')
+// PROPS: venta (para editar), inicial { clienteId, productoId, cantidad, oportunidadId }, onCerrar
 
 import { useState } from 'react';
-import { clientes } from '../../data/clientes.js';
-import { productos } from '../../data/productos.js';
+import Modal from '../ui/Modal.jsx';
+import Boton from '../ui/Boton.jsx';
+import CampoTexto from '../ui/CampoTexto.jsx';
+import CampoSelect from '../ui/CampoSelect.jsx';
+import { useDatos } from '../../hooks/useDatos.js';
+import { useToast } from '../../hooks/useToast.js';
+import { useGuardando } from '../../hooks/useGuardando.js';
+import { useAuditoria } from '../../hooks/useAuditoria.js';
+import { calcularValor, formatearMoneda, SIGLA_UNIDAD } from '../../utils/calculos.js';
 
-const formatoPesos = (n) => '$' + n.toLocaleString('es-CO');
-
-export default function FormularioVenta({ onGuardar, onCancelar, inicial = null, bloquear = false, textoGuardar = 'Guardar venta' }) {
-  const hoy = new Date().toLocaleDateString('en-CA');
-
-  const [datos, setDatos] = useState(() => {
-    const producto = productos.find((p) => String(p.id) === String(inicial?.productoId));
-    return {
-      clienteId: inicial?.clienteId != null ? String(inicial.clienteId) : '',
-      productoId: inicial?.productoId != null ? String(inicial.productoId) : '',
-      cantidad: inicial?.cantidad != null ? String(inicial.cantidad) : '',
-      // El precio se trae del catálogo (si lo tiene), pero el RTC puede cambiarlo
-      precioUnitario: producto?.precio == null ? '' : String(producto.precio),
-      fecha: hoy,
-    };
-  });
+export default function FormularioVenta({ venta = null, inicial = {}, onCerrar }) {
+  const { estado, a, hoy } = useDatos();
+  const mostrarToast = useToast();
+  const auditar = useAuditoria();
+  const [guardando, protegido] = useGuardando();
+  const editando = Boolean(venta);
+  const [clienteId, setClienteId] = useState(venta?.clienteId ?? inicial.clienteId ?? '');
+  const [productoId, setProductoId] = useState(venta?.productoId ?? inicial.productoId ?? '');
+  const [cantidad, setCantidad] = useState(venta?.cantidad ?? inicial.cantidad ?? '');
+  const [fecha, setFecha] = useState(venta?.fecha ?? hoy);
   const [error, setError] = useState('');
 
-  const cambiarCampo = (campo) => (e) => setDatos({ ...datos, [campo]: e.target.value });
+  const producto = estado.productos.find((p) => p.id === productoId);
+  const cliente = estado.clientes.find((c) => c.id === clienteId);
+  // En edición, si no cambia el producto se usa el precio GUARDADO en la venta; si cambia, el precio actual del nuevo producto
+  const precio = editando && productoId === venta.productoId ? venta.precioUnitario : producto?.precio ?? null;
+  const valor = calcularValor(cantidad, precio);
+  const usoActual = estado.estadosUso[clienteId]?.[productoId];
 
-  // Al elegir producto se trae su precio del catálogo (si lo tiene)
-  const cambiarProducto = (e) => {
-    const id = e.target.value;
-    const producto = productos.find((p) => String(p.id) === id);
-    setDatos({
-      ...datos,
-      productoId: id,
-      precioUnitario: producto?.precio == null ? '' : String(producto.precio),
-    });
-  };
-
-  const productoElegido = productos.find((p) => String(p.id) === datos.productoId);
-  const cantidad = Number(datos.cantidad);
-  const precio = datos.precioUnitario === '' ? null : Number(datos.precioUnitario);
-  const valorPrevio = precio !== null && cantidad > 0 ? cantidad * precio : null;
-
-  const enviar = (e) => {
+  const guardar = protegido((e) => {
     e.preventDefault();
-
-    if (!datos.clienteId || !datos.productoId) {
-      setError('Elige el cliente y el producto.');
-      return;
-    }
-    if (Number.isNaN(cantidad) || cantidad <= 0) {
-      setError('La cantidad debe ser un número mayor a 0.');
-      return;
-    }
-    if (precio !== null && (Number.isNaN(precio) || precio < 0)) {
-      setError('El precio debe ser un número mayor o igual a 0.');
-      return;
-    }
-    if (!datos.fecha || datos.fecha > hoy) {
-      setError('La fecha de la venta no puede ser futura.');
-      return;
-    }
-
-    setError('');
-    onGuardar({
-      clienteId: datos.clienteId,
-      productoId: datos.productoId,
-      cantidad,
-      precioUnitario: precio,
-      fecha: datos.fecha,
-    });
-  };
+    const r = editando ? a.editarVenta({ id: venta.id, fecha, productoId, cantidad }) : a.registrarVenta({ clienteId, productoId, cantidad, fecha, oportunidadId: inicial.oportunidadId ?? null });
+    if (!r.ok) { setError(r.error); return; }
+    if (!editando) auditar('Cierre de venta', 'Venta cerrada');
+    mostrarToast.exito(editando ? 'Venta actualizada' : 'Venta cerrada');
+    onCerrar();
+  });
 
   return (
-    <form onSubmit={enviar}>
-      {error && <div className="banner-warn" role="alert">{error}</div>}
-
-      <div className="form-grid">
-        <div className="fld">
-          <label htmlFor="ven-cliente">Cliente *</label>
-          <select id="ven-cliente" value={datos.clienteId} onChange={cambiarCampo('clienteId')} disabled={bloquear} required>
-            <option value="">Selecciona…</option>
-            {clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
+    <Modal titulo={editando ? 'Editar venta' : 'Registrar venta'} onCerrar={onCerrar} tamano="md">
+      <form onSubmit={guardar} noValidate>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        {!editando && <CampoSelect etiqueta="Cliente" valor={clienteId} onChange={(v) => { setClienteId(v); setError(''); }} requerido opciones={estado.clientes.filter((c) => !c.anonimizadoEn).sort((x, y) => x.nombre.localeCompare(y.nombre, 'es')).map((c) => ({ valor: c.id, texto: c.nombre }))} />}
+        <CampoSelect etiqueta="Producto y presentación" valor={productoId} onChange={(v) => { setProductoId(v); setError(''); }} requerido opciones={estado.productos.map((p) => ({ valor: p.id, texto: `${p.nombre} · ${p.presentacion}` }))} />
+        <div className="form-grid">
+          <CampoTexto etiqueta="Cantidad (envases)" tipo="number" min={1} step="any" valor={cantidad} onChange={(v) => { setCantidad(v); setError(''); }} requerido />
+          <CampoTexto etiqueta="Fecha de la venta" tipo="date" max={hoy} valor={fecha} onChange={setFecha} requerido />
         </div>
-
-        <div className="fld">
-          <label htmlFor="ven-producto">Producto *</label>
-          <select id="ven-producto" value={datos.productoId} onChange={cambiarProducto} disabled={bloquear} required>
-            <option value="">Selecciona…</option>
-            {productos.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-          </select>
-        </div>
-
-        <div className="fld">
-          <label htmlFor="ven-cantidad">
-            Cantidad{productoElegido?.unidad ? ` (${productoElegido.unidad})` : ''} *
-          </label>
-          <input
-            id="ven-cantidad"
-            type="number"
-            min="0"
-            step="any"
-            value={datos.cantidad}
-            onChange={cambiarCampo('cantidad')}
-            required
-          />
-        </div>
-
-        <div className="fld">
-          <label htmlFor="ven-precio">Precio unitario</label>
-          <input
-            id="ven-precio"
-            type="number"
-            min="0"
-            step="any"
-            value={datos.precioUnitario}
-            onChange={cambiarCampo('precioUnitario')}
-            placeholder="Sin precio"
-          />
-        </div>
-
-        <div className="fld">
-          <label htmlFor="ven-fecha">Fecha *</label>
-          <input
-            id="ven-fecha"
-            type="date"
-            max={hoy}
-            value={datos.fecha}
-            onChange={cambiarCampo('fecha')}
-            required
-          />
-        </div>
-      </div>
-
-      {/* Vista previa del valor: cantidad × precio unitario */}
-      <p className="vc-meta" style={{ marginTop: 10 }}>
-        {valorPrevio === null
-          ? 'Sin precio: la venta se guardará sin valor total.'
-          : `Valor total: ${formatoPesos(valorPrevio)}`}
-      </p>
-
-      <div className="form-actions">
-        <button type="button" className="btn btn-outline" onClick={onCancelar}>Cancelar</button>
-        <button type="submit" className="btn btn-primary">{textoGuardar}</button>
-      </div>
-    </form>
+        {producto && (
+          <div className="banner-info" role="status">
+            {precio != null ? <>Precio: {formatearMoneda(precio)} por envase{valor != null && cantidad > 0 ? <> · Valor total: <strong>{formatearMoneda(valor)}</strong></> : null}</> : <>Esta presentación <strong>no tiene precio</strong>: la venta quedará «sin valor» hasta que lo digites en el Catálogo.</>}
+            {cantidad > 0 && producto.contenido ? <> · Contenido: {(Number(cantidad) * producto.contenido).toLocaleString('es-CO')} {SIGLA_UNIDAD[producto.unidad]}</> : null}
+          </div>
+        )}
+        {!editando && cliente?.estado === 'Inactivo' && <div className="banner-warn">Este cliente está inactivo: al registrar la venta pasará a «Activo».</div>}
+        {!editando && producto && usoActual && usoActual !== 'En uso' && <div className="banner-warn">Este producto está «{usoActual}» para el cliente: pasará a «En uso».</div>}
+        <div className="form-actions"><Boton variante="contorno" onClick={onCerrar}>Cancelar</Boton><Boton type="submit" cargando={guardando}>{editando ? 'Guardar cambios' : 'Cerrar venta'}</Boton></div>
+      </form>
+    </Modal>
   );
 }
