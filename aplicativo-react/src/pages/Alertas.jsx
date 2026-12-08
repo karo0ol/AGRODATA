@@ -1,201 +1,103 @@
-// Alertas: recordatorios, clientes sin visita y calendario mensual (M3).
-//   - Recordatorio de cada actividad 1 día antes.                          (SYS-FR-032 y 040)
-//   - Clientes sin visita en los últimos 30 días.                          (SYS-FR-033)
-//   - Calendario mensual con visitas, compromisos y seguimientos.          (SYS-FR-081)
-//   - Botones de mes anterior, mes siguiente y mes actual.                 (SYS-FR-082)
-//   - Detalle de las actividades del día seleccionado.                     (SYS-FR-083)
-//   - Cada tipo de actividad se ve diferente.                              (SYS-FR-084)
-//   - Sin conexión solo están los 3 meses descargados (actual + 2).        (SYS-FR-085)
-//
-// FORMA DE LOS DATOS:
-//   visitas:     { id, clienteId, objetivo, fecha, hora, estado }
-//   compromisos: { id, clienteId, tipo, descripcion, fecha, estado, seguimientoFecha? }
-//   clientes:    { id, nombre, estado, ultimaVisita }
-//
-// COMPONENTES (carpeta components/agenda), con estas props:
-//   <CalendarioMensual anio mes hoy eventosPorDia diaSeleccionado disponible onSeleccionar />
-//        anio y mes (0 a 11) dicen qué mes dibujar; eventosPorDia es { 'AAAA-MM-DD': [evento] }
-//   <DetalleDia fecha eventos />
-//   Cada evento: { tipo: 'visita' | 'compromiso' | 'seguimiento', titulo, detalle, hora? }
-//
-// useConexion debe devolver { enLinea: true | false }.
+// Alertas: recordatorios, clientes sin visita y calendario mensual (M3 · SYS-FR-032, 033, 081 a 085, 155, 138).
+//   - Recordatorios: actividades y compromisos de mañana, compromisos de la semana, compras proyectadas.
+//   - Clientes activos y nuevos sin visita (realizada o «sin registrar») hace más de 30 días.
+//   - Calendario: cada tipo se distingue por color Y por texto (SYS-FR-084). Sin conexión solo están disponibles
+//     el mes actual y los 2 siguientes (SYS-FR-085); los demás se ven apagados.
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, BellRing, UserX, WifiOff } from 'lucide-react';
+import { ChevronLeft, ChevronRight, BellRing, UserX } from 'lucide-react';
+import { useDatos } from '../hooks/useDatos.js';
 import { useConexion } from '../hooks/useConexion.js';
-import { clientes } from '../data/clientes.js';
-import { visitas } from '../data/visitas.js';
-import { compromisos } from '../data/compromisos.js';
-import { sumarDias, diasEntre, formatoFecha } from '../utils/fechas.js';
+import Boton from '../components/ui/Boton.jsx';
+import Insignia from '../components/ui/Insignia.jsx';
 import CalendarioMensual from '../components/agenda/CalendarioMensual.jsx';
 import DetalleDia from '../components/agenda/DetalleDia.jsx';
-
-// Valores de configuración (en el SyRS están marcados con * porque se pueden ajustar)
-const DIAS_AVISO = 1;          // días de anticipación del recordatorio
-const DIAS_SIN_VISITA = 30;    // días sin visita para alertar
-const MESES_SIN_CONEXION = 3;  // mes actual + 2 siguientes
+import { recordatoriosActivos } from '../dominio/recordatorios.js';
+import { clientesSinVisita, rangoActividadRTC, esActividadRTC } from '../dominio/visitas.js';
+import { fechaInicioCompromiso } from '../dominio/compromisos.js';
+import { cambiarMes, nombreMes, formatearFecha } from '../utils/fechas.js';
+import { MESES_DESCARGADOS } from '../data/catalogos.js';
 
 export default function Alertas() {
+  const { estado, hoy } = useDatos();
   const { enLinea } = useConexion();
-  const hoy = new Date().toLocaleDateString('en-CA');
+  const [{ anio, mes }, setMesVista] = useState(() => ({ anio: Number(hoy.slice(0, 4)), mes: Number(hoy.slice(5, 7)) - 1 }));
+  const [dia, setDia] = useState(hoy);
 
-  // Mes mostrado en el calendario (mes de 0 a 11) y día seleccionado
-  const [vista, setVista] = useState({ anio: Number(hoy.slice(0, 4)), mes: Number(hoy.slice(5, 7)) - 1 });
-  const [diaSeleccionado, setDiaSeleccionado] = useState(hoy);
+  const nombreCliente = (id) => estado.clientes.find((c) => c.id === id)?.nombre || 'Cliente anonimizado';
+  const nombreDe = (x) => (x.clienteId ? nombreCliente(x.clienteId) : x.prospectoId ? estado.prospectos.find((p) => p.id === x.prospectoId)?.nombre || 'Prospecto' : '');
+  const recordatorios = recordatoriosActivos(estado, hoy);
+  const sinVisita = clientesSinVisita(estado, hoy);
 
-  const nombreCliente = (id) => clientes.find((c) => c.id === id)?.nombre ?? 'Cliente';
+  // Eventos por día: se arman una vez por cambio de datos
+  const eventosPorDia = useMemo(() => {
+    const m = {};
+    const poner = (fecha, e) => { (m[fecha] ??= []).push(e); };
+    for (const x of estado.actividades) {
+      if (x.estado === 'Cancelada' || x.estado === 'Reprogramada' && !x.fecha) continue;
+      if (esActividadRTC(x)) {
+        const r = rangoActividadRTC(x);
+        poner(r.desde, { tipo: 'actividad', titulo: `${x.tipo}: ${x.objetivo}`, detalle: x.fecha ? '' : `Toda la semana ${x.semana}` });
+        continue;
+      }
+      const tipoCal = x.conConflicto ? 'conflicto' : x.estado === 'Sin registrar' ? 'sinregistrar' : x.tipo === 'Visita' ? 'visita' : 'seguimiento';
+      poner(x.fecha, { tipo: tipoCal, titulo: `${x.tipo} · ${nombreDe(x)}`, detalle: x.objetivo, hora: x.hora, estado: x.estado, enlace: x.clienteId ? `/clientes/${x.clienteId}` : '/prospectos' });
+    }
+    for (const k of estado.compromisos) {
+      if (k.estado !== 'Pendiente') continue;
+      const f = fechaInicioCompromiso(k); if (!f) continue;
+      poner(f, { tipo: 'compromiso', titulo: `Compromiso · ${nombreCliente(k.clienteId)}`, detalle: k.fecha ? k.tipo : `${k.tipo} · semana ${k.semana}`, enlace: `/clientes/${k.clienteId}` });
+    }
+    return m;
+  }, [estado.actividades, estado.compromisos, estado.clientes, estado.prospectos]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ----- ARMAR LAS ACTIVIDADES DEL CALENDARIO -----
-  // Visitas programadas, compromisos pendientes y seguimientos (visitas de seguimiento
-  // y fechas de seguimiento asociadas a un compromiso, SYS-FR-039)
-  const eventos = [
-    ...visitas
-      .filter((v) => v.estado === 'Programada')
-      .map((v) => ({
-        tipo: v.objetivo === 'Seguimiento' ? 'seguimiento' : 'visita',
-        fecha: v.fecha,
-        hora: v.hora,
-        titulo: nombreCliente(v.clienteId),
-        detalle: v.objetivo,
-      })),
-    ...compromisos
-      .filter((c) => c.estado === 'Pendiente')
-      .map((c) => ({
-        tipo: 'compromiso',
-        fecha: c.fecha,
-        titulo: nombreCliente(c.clienteId),
-        detalle: `${c.tipo}: ${c.descripcion}`,
-      })),
-    ...compromisos
-      .filter((c) => c.estado === 'Pendiente' && c.seguimientoFecha)
-      .map((c) => ({
-        tipo: 'seguimiento',
-        fecha: c.seguimientoFecha,
-        titulo: nombreCliente(c.clienteId),
-        detalle: `Seguimiento de ${c.tipo}`,
-      })),
-  ];
+  // SYS-FR-085: sin conexión solo el mes actual y los 2 siguientes
+  const mesActual = Number(hoy.slice(0, 4)) * 12 + Number(hoy.slice(5, 7)) - 1;
+  const indice = anio * 12 + mes;
+  const disponible = enLinea || (indice >= mesActual && indice < mesActual + MESES_DESCARGADOS);
 
-  // Se agrupan por fecha: { '2026-11-18': [evento, evento], ... }
-  const eventosPorDia = eventos.reduce((grupos, e) => {
-    (grupos[e.fecha] ??= []).push(e);
-    return grupos;
-  }, {});
-
-  // ----- RECORDATORIOS (SYS-FR-032 y 040) -----
-  const fechaAviso = sumarDias(hoy, DIAS_AVISO);
-  const recordatorios = eventosPorDia[fechaAviso] ?? [];
-
-  // ----- CLIENTES SIN VISITA (SYS-FR-033) -----
-  const sinVisita = clientes
-    .filter((c) => c.estado === 'Activo')
-    .filter((c) => !c.ultimaVisita || diasEntre(c.ultimaVisita, hoy) >= DIAS_SIN_VISITA)
-    .map((c) => ({ ...c, dias: c.ultimaVisita ? diasEntre(c.ultimaVisita, hoy) : null }));
-
-  // ----- NAVEGACIÓN DEL CALENDARIO (SYS-FR-082) -----
-  const cambiarMes = (delta) => {
-    const fecha = new Date(vista.anio, vista.mes + delta, 1);
-    setVista({ anio: fecha.getFullYear(), mes: fecha.getMonth() });
-    setDiaSeleccionado(null);
-  };
-  const volverAHoy = () => {
-    setVista({ anio: Number(hoy.slice(0, 4)), mes: Number(hoy.slice(5, 7)) - 1 });
-    setDiaSeleccionado(hoy);
-  };
-
-  // SYS-FR-085: sin conexión solo existen el mes actual y los 2 siguientes
-  const distanciaMeses = (vista.anio - Number(hoy.slice(0, 4))) * 12 + (vista.mes - (Number(hoy.slice(5, 7)) - 1));
-  const mesDisponible = enLinea || (distanciaMeses >= 0 && distanciaMeses < MESES_SIN_CONEXION);
-
-  const tituloMes = new Date(vista.anio, vista.mes, 1).toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
+  const mover = (d) => { setMesVista(cambiarMes(anio, mes, d)); setDia(null); };
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h2>Alertas</h2>
-          <div className="subtitle">Recordatorios, clientes sin visita y calendario del mes</div>
-        </div>
-      </div>
+      <div className="page-head"><div><h2>Alertas</h2><div className="subtitle">Recordatorios, clientes por visitar y calendario</div></div></div>
 
       <div className="grid-2">
-        {/* ----- PARA MAÑANA ----- */}
         <div className="card">
-          <h3><BellRing size={16} style={{ verticalAlign: 'middle' }} /> Para mañana ({formatoFecha(fechaAviso)})</h3>
-          {recordatorios.length === 0 && <p>No tienes actividades para mañana.</p>}
-          {recordatorios.map((e, i) => (
-            <div className="alert-card" key={i}>
-              <strong>{e.titulo}</strong>
-              <div className="vc-meta">{e.detalle}{e.hora ? ` · ${e.hora}` : ''}</div>
-            </div>
-          ))}
+          <h3><BellRing size={16} /> Recordatorios de hoy</h3>
+          {recordatorios.length === 0 && <p>No tienes recordatorios para hoy.</p>}
+          {recordatorios.map((r) => <div className="visit-card" key={r.id}><div className="vc-info"><Link to={r.enlace} className="vc-name">{r.mensaje}</Link></div></div>)}
         </div>
-
-        {/* ----- CLIENTES SIN VISITA ----- */}
         <div className="card">
-          <h3><UserX size={16} style={{ verticalAlign: 'middle' }} /> Sin visita hace {DIAS_SIN_VISITA} días o más</h3>
+          <h3><UserX size={16} /> Clientes sin visita en 30 días <Insignia color={sinVisita.length ? 'amarillo' : 'verde'}>{sinVisita.length}</Insignia></h3>
           {sinVisita.length === 0 && <p>Todos tus clientes activos tienen visitas recientes.</p>}
-          {sinVisita.slice(0, 6).map((c) => (
-            <div className="visit-card" key={c.id}>
-              <div className="vc-info">
-                <div className="vc-name">{c.nombre}</div>
-                <div className="vc-meta">{c.dias === null ? 'Nunca visitado' : `${c.dias} días sin visita`}</div>
-              </div>
-              <Link to={`/clientes/${c.id}`} className="btn btn-sm btn-outline">Ver ficha</Link>
+          {sinVisita.slice(0, 8).map((x) => (
+            <div className="visit-card" key={x.cliente.id}>
+              <div className="vc-info"><Link to={`/clientes/${x.cliente.id}`} className="vc-name">{x.cliente.nombre}</Link><div className="vc-meta">{x.ultima ? `Última visita: ${formatearFecha(x.ultima)} (hace ${x.dias} días)` : 'Sin visitas registradas'}</div></div>
             </div>
           ))}
-          {sinVisita.length > 6 && <p className="vc-meta">y {sinVisita.length - 6} clientes más…</p>}
         </div>
       </div>
 
-      {/* ----- CALENDARIO MENSUAL ----- */}
       <div className="card">
-        <div className="toolbar">
-          <div className="toolbar-left">
-            <button type="button" className="btn btn-sm btn-outline" onClick={() => cambiarMes(-1)} aria-label="Mes anterior">
-              <ChevronLeft size={15} />
-            </button>
-            <h3 style={{ margin: 0, textTransform: 'capitalize', minWidth: 160, textAlign: 'center' }}>{tituloMes}</h3>
-            <button type="button" className="btn btn-sm btn-outline" onClick={() => cambiarMes(1)} aria-label="Mes siguiente">
-              <ChevronRight size={15} />
-            </button>
-            <button type="button" className="btn btn-sm btn-outline" onClick={volverAHoy}>Mes actual</button>
-          </div>
-
-          {/* Leyenda: cada tipo se distingue por color (SYS-FR-084) */}
-          <div className="chip-row">
-            <span className="pill pill-verde">Visita</span>
-            <span className="pill pill-amarillo">Compromiso</span>
-            <span className="pill pill-morado">Seguimiento</span>
+        <div className="dp-head" style={{ marginBottom: 8 }}>
+          <h3 style={{ margin: 0, textTransform: 'capitalize' }}>{nombreMes(mes)} de {anio}</h3>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Boton tamano="sm" variante="contorno" icono={ChevronLeft} onClick={() => mover(-1)} aria-label="Mes anterior" />
+            <Boton tamano="sm" variante="contorno" onClick={() => { setMesVista({ anio: Number(hoy.slice(0, 4)), mes: Number(hoy.slice(5, 7)) - 1 }); setDia(hoy); }}>Hoy</Boton>
+            <Boton tamano="sm" variante="contorno" icono={ChevronRight} onClick={() => mover(1)} aria-label="Mes siguiente" />
           </div>
         </div>
-
-        {/* Aviso cuando el mes no se descargó y no hay conexión (SYS-FR-085) */}
-        {!mesDisponible && (
-          <div className="banner-warn" role="alert">
-            <WifiOff size={15} style={{ verticalAlign: 'middle' }} /> Este mes no está descargado en tu dispositivo.
-            Conéctate para consultarlo. Sin conexión puedes ver el mes actual y los 2 siguientes.
-          </div>
-        )}
-
-        <CalendarioMensual
-          anio={vista.anio}
-          mes={vista.mes}
-          hoy={hoy}
-          eventosPorDia={eventosPorDia}
-          diaSeleccionado={diaSeleccionado}
-          disponible={mesDisponible}
-          onSeleccionar={setDiaSeleccionado}
-        />
+        <div className="leyenda-cal" aria-label="Leyenda del calendario">
+          <span style={{ color: '#2e7d4f' }}>Visita</span><span style={{ color: '#d49a00' }}>Compromiso</span><span style={{ color: '#7c4dcc' }}>Seguimiento / control</span>
+          <span style={{ color: '#6b7280' }}>Congreso o vacaciones</span><span style={{ color: '#dc2626' }}>Sin registrar</span><span style={{ color: '#b91c1c' }}>Con conflicto</span>
+        </div>
+        {!disponible && <div className="banner-warn" role="status">Sin conexión solo están disponibles el mes actual y los 2 siguientes. Conéctate para ver este mes.</div>}
+        <CalendarioMensual anio={anio} mes={mes} hoy={hoy} eventosPorDia={eventosPorDia} diaSeleccionado={dia} disponible={disponible} onSeleccionar={setDia} />
       </div>
 
-      {/* ----- DETALLE DEL DÍA (SYS-FR-083) ----- */}
-      {diaSeleccionado && mesDisponible && (
-        <div className="card">
-          <DetalleDia fecha={diaSeleccionado} eventos={eventosPorDia[diaSeleccionado] ?? []} />
-        </div>
-      )}
+      {dia && disponible && <div className="card"><DetalleDia fecha={dia} eventos={eventosPorDia[dia] ?? []} /></div>}
     </>
   );
 }

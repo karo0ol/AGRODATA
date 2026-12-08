@@ -1,0 +1,61 @@
+/* Estilos de lo agregado con el SyRS v4.1. Reutiliza las variables de styles.css. */
+
+.cargando-datos { display: grid; place-items: center; min-height: 100vh; font-weight: 600; color: var(--gris-texto, #5b6b61); }
+.link-suave { background: none; border: 0; color: inherit; opacity: .75; text-decoration: underline; cursor: pointer; font-size: 13px; margin: 6px 0; }
+.solo-movil { display: none; }
+@media (max-width: 900px) { .solo-movil { display: inline-flex; } }
+.conn-sync { font-weight: 400; opacity: .75; font-size: 11px; }
+@media (max-width: 700px) { .conn-sync { display: none; } }
+
+.aviso-personas { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: #7a5b00; background: #fff8e1; border-radius: 8px; padding: 6px 9px; margin: 6px 0 0; }
+.lista-advertencias { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
+.lista-advertencias li { display: flex; gap: 8px; background: #fff8e1; border-radius: 10px; padding: 10px 12px; color: #6b4e00; font-size: 14px; }
+
+.pagina-politica { max-width: 780px; margin: 0 auto; padding: 24px 18px 48px; line-height: 1.55; }
+.pagina-politica h1 { margin: 14px 0 4px; }
+.pagina-politica h2 { margin: 22px 0 6px; font-size: 18px; }
+.pagina-politica ul { padding-left: 20px; }
+
+.banner-info { display: flex; gap: 8px; align-items: flex-start; background: #e8f4ff; color: #0b4a7a; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+.banner-warn { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.tabla-totales { display: flex; flex-wrap: wrap; gap: 16px; padding: 10px 2px 0; font-weight: 600; }
+.leyenda { font-size: 12px; color: var(--gris-texto, #5b6b61); margin-top: 6px; }
+.pill-conflicto { background: #fde8e8; color: #9b1c1c; }
+.fila-anulada td { text-decoration: line-through; opacity: .55; }
+.fila-sinvalor td:first-child { box-shadow: inset 3px 0 0 #e0a800; }
+.fila-error td { background: #fff1f1; }
+.fila-resolver td { background: #fff8e1; }
+.fila-omitida td { opacity: .65; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-sel { border: 1px solid #c9d6cd; background: #fff; border-radius: 999px; padding: 4px 11px; font-size: 13px; cursor: pointer; }
+.chip-sel[aria-pressed="true"] { background: var(--verde, #2e7d4f); border-color: var(--verde, #2e7d4f); color: #fff; }
+
+.decision-card { border: 1px solid #e3e9e5; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
+.decision-card.pend { border-color: #e0a800; background: #fffdf5; }
+.decision-card h4 { margin: 0 0 4px; font-size: 14px; }
+.decision-card p { margin: 0 0 8px; font-size: 13px; color: var(--gris-texto, #5b6b61); }
+.decision-card select { width: 100%; }
+
+.cal-dot.cal-actividad { background: #6b7280; }
+.cal-dot.cal-sinregistrar { background: #dc2626; }
+.cal-dot.cal-conflicto { background: #b91c1c; outline: 2px solid #fecaca; }
+.leyenda-cal { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; margin: 8px 0; }
+.leyenda-cal span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: currentColor; }
+
+.mapa-clientes { height: 420px; border-radius: 14px; overflow: hidden; border: 1px solid #e3e9e5; }
+.usos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.uso-item { display: flex; gap: 8px; align-items: center; justify-content: space-between; border: 1px solid #e3e9e5; border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.uso-item select { max-width: 130px; }
+.docs-grid { display: grid; gap: 8px; }
+.doc-fila { display: flex; gap: 10px; align-items: center; justify-content: space-between; border: 1px solid #e3e9e5; border-radius: 10px; padding: 8px 12px; flex-wrap: wrap; }
+.doc-fila.falta { background: #fafafa; border-style: dashed; color: #6b7280; }
+.demo-box { border: 1px dashed #b7c4bb; border-radius: 12px; padding: 12px 14px; background: #fafcfb; }
+.demo-box .btn { margin: 4px 6px 4px 0; }
+.barra-resumen { display: flex; gap: 10px; flex-wrap: wrap; margin: 10px 0; }
+.barra-resumen .pill { font-size: 13px; padding: 5px 12px; }
+.paso-importar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; font-weight: 600; }
+.paso-importar b { background: var(--verde, #2e7d4f); color: #fff; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; }
+.dropzone.activa { border-color: var(--verde, #2e7d4f); background: #f0f8f3; }
+.semana53 { font-size: 12px; color: #6b7280; }
+.kpi-value.sm { font-size: 20px; }

@@ -1,64 +1,40 @@
 // Header: barra superior de las pantallas internas.
-//   - Indicador de conexión (a la izquierda).
-//   - Campana de alertas con punto rojo si hay algo para hoy o mañana.  (SYS-FR-032 y 040)
-//   - Perfil del usuario (en celular solo el círculo con las iniciales); al tocarlo abre /perfil.
-//   - Botón de cerrar sesión, visible solo en celular (allá no hay menú lateral).
-//
-// useAuth debe devolver { usuario, cerrarSesion }.
-// <IndicadorConexion /> no recibe props: lee el estado desde useConexion().
+//   - Indicador de conexión, pendientes y última sincronización.      (SYS-FR-078)
+//   - Campana con punto rojo si hay recordatorios o visitas sin registrar. (SYS-FR-032 y 040)
+//   - Perfil del usuario y botón de cerrar sesión (en celular).
 
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Bell, LogOut } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.js';
-import { useToast } from '../../hooks/useToast.js';
-import { visitas } from '../../data/visitas.js';
-import { compromisos } from '../../data/compromisos.js';
-import { sumarDias } from '../../utils/fechas.js';
+import { useDatos } from '../../hooks/useDatos.js';
+import { recordatoriosActivos } from '../../dominio/recordatorios.js';
 import IndicadorConexion from '../conexion/IndicadorConexion.jsx';
+import { useSalida } from './SalidaSesion.jsx';
 
-const iniciales = (nombre = '') =>
-  nombre.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
+const iniciales = (nombre = '') => nombre.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('');
 
 export default function Header() {
-  const { usuario, cerrarSesion } = useAuth();
-  const mostrarToast = useToast();
-  const navigate = useNavigate();
+  const { usuario } = useAuth();
+  const { estado, hoy } = useDatos();
+  const { pedirSalida, modalSalida } = useSalida();
 
-  // Hay alerta si hay una visita programada hoy o mañana, o un compromiso pendiente para mañana
-  const hoy = new Date().toLocaleDateString('en-CA');
-  const manana = sumarDias(hoy, 1);
-  const hayAlertas =
-    visitas.some((v) => v.estado === 'Programada' && (v.fecha === hoy || v.fecha === manana)) ||
-    compromisos.some((c) => c.estado === 'Pendiente' && c.fecha === manana);
-
-  const salir = () => {
-    cerrarSesion();
-    navigate('/login');
-    mostrarToast('Sesión cerrada');
-  };
+  const hayAlertas = recordatoriosActivos(estado, hoy).length > 0
+    || estado.actividades.some((a) => a.estado === 'Sin registrar' || a.conConflicto)
+    || estado.clientes.some((c) => c.posibleDuplicadoDe);
 
   return (
     <header className="topbar">
-      {/* Tiene margin-right: auto en el CSS, por eso empuja lo demás a la derecha */}
       <IndicadorConexion />
-
-      <Link
-        to="/alertas"
-        className="icon-btn"
-        aria-label={hayAlertas ? 'Ver alertas (hay alertas nuevas)' : 'Ver alertas'}
-      >
+      <Link to="/alertas" className="icon-btn" aria-label={hayAlertas ? 'Ver alertas (hay alertas nuevas)' : 'Ver alertas'}>
         <Bell />
         {hayAlertas && <span className="badge-dot" aria-hidden="true" />}
       </Link>
-
       <Link to="/perfil" className="profile-chip" aria-label="Mi perfil">
         <div className="avatar">{iniciales(usuario.nombre)}</div>
         <span>{usuario.nombre.split(' ')[0]}</span>
       </Link>
-
-      <button type="button" className="icon-btn solo-movil" onClick={salir} aria-label="Cerrar sesión">
-        <LogOut />
-      </button>
+      <button type="button" className="icon-btn solo-movil" onClick={pedirSalida} aria-label="Cerrar sesión"><LogOut /></button>
+      {modalSalida}
     </header>
   );
 }

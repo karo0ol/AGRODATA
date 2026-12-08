@@ -1,151 +1,52 @@
-// Compromisos: lo pactado con los clientes (M4 · SYS-FR-038 a 042).
-//   - Registrar compromisos con tipo, cliente, producto, descripción y estado. (SYS-FR-038)
-//   - Asociarles una actividad de seguimiento.                               (SYS-FR-039)
-//   - Avisar 1 día antes de la fecha del compromiso.                         (SYS-FR-040)
-//   - Mostrar el porcentaje de cumplimiento.                                 (SYS-FR-041)
-//   - Conservar los incumplidos en el historial del cliente.                 (SYS-FR-042)
-//
-// FORMA DE LOS DATOS:
-//   compromisos: { id, clienteId, productoId?, tipo, descripcion, observaciones?,
-//                  fecha, estado: 'Pendiente' | 'Cumplido' | 'Incumplido', seguimientoFecha? }
-//
-// COMPONENTES:
-//   <FormularioCompromiso onGuardar onCancelar />
-//        onGuardar recibe { clienteId, productoId, tipo, descripcion, observaciones,
-//                           fecha, seguimientoFecha? }
-//   <ResumenCumplimiento compromisos />   (calcula cumplidos ÷ pactados × 100)
+// Compromisos: lo prometido a los clientes (M4 · SYS-FR-038 a 042, 149).
+// Seis tipos; el producto es obligatorio solo en muestra y promoción. Estados: pendiente, cumplido e incumplido.
+// Cumplimiento % = cumplidos ÷ (cumplidos + incumplidos): los pendientes no cuentan y los incumplidos se conservan.
+// Un compromiso solo con semana aparece en la agenda desde el primer día de esa semana.
 
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Plus, Pencil } from 'lucide-react';
+import { useDatos } from '../hooks/useDatos.js';
 import { useToast } from '../hooks/useToast.js';
-import { clientes } from '../data/clientes.js';
-import { productos } from '../data/productos.js';
-import { compromisos as compromisosIniciales } from '../data/compromisos.js';
-import { sumarDias, formatoFecha } from '../utils/fechas.js';
-import Modal from '../components/ui/Modal.jsx';
+import Boton from '../components/ui/Boton.jsx';
+import Tabla from '../components/ui/Tabla.jsx';
 import FormularioCompromiso from '../components/compromisos/FormularioCompromiso.jsx';
 import ResumenCumplimiento from '../components/compromisos/ResumenCumplimiento.jsx';
-
-const FILTROS = ['Todos', 'Pendiente', 'Cumplido', 'Incumplido'];
-const COLOR_ESTADO = { Pendiente: 'pill-amarillo', Cumplido: 'pill-verde', Incumplido: 'pill-rojo' };
-const DIAS_AVISO = 1;   // SYS-FR-040
+import { ESTADOS_COMPROMISO, TIPOS_COMPROMISO } from '../data/catalogos.js';
+import { formatearFecha } from '../utils/fechas.js';
+import { fechaInicioCompromiso } from '../dominio/compromisos.js';
 
 export default function Compromisos() {
+  const { estado, a } = useDatos();
   const mostrarToast = useToast();
-  const hoy = new Date().toLocaleDateString('en-CA');
-  const fechaAviso = sumarDias(hoy, DIAS_AVISO);
-
-  const [lista, setLista] = useState(compromisosIniciales);
-  const [filtro, setFiltro] = useState('Todos');
-  const [verFormulario, setVerFormulario] = useState(false);
-
-  const nombreCliente = (id) => clientes.find((c) => c.id === id)?.nombre ?? 'Cliente';
-  const nombreProducto = (id) => productos.find((p) => p.id === id)?.nombre;
-
-  const cuenta = (estado) => lista.filter((c) => c.estado === estado).length;
-  const visibles = (filtro === 'Todos' ? lista : lista.filter((c) => c.estado === filtro))
-    .slice()
-    .sort((a, b) => a.fecha.localeCompare(b.fecha));
-
-  // SYS-FR-038 y 039: lo llama FormularioCompromiso
-  const guardar = (datos) => {
-    const nuevo = { ...datos, id: 'K' + Date.now(), estado: 'Pendiente' };
-    setLista([nuevo, ...lista]);
-    setVerFormulario(false);
-    mostrarToast(
-      datos.seguimientoFecha
-        ? 'Compromiso registrado y seguimiento programado'
-        : 'Compromiso registrado correctamente',
-    );
-  };
-
-  // Cambia el estado. Los incumplidos NO se borran: quedan en el historial (SYS-FR-042)
-  const cambiarEstado = (id, estado) => {
-    setLista(lista.map((c) => (c.id === id ? { ...c, estado } : c)));
-    mostrarToast(`Compromiso marcado como ${estado.toLowerCase()}`);
-  };
+  const [filtroEstado, setFiltroEstado] = useState('Pendiente');
+  const [filtroTipo, setFiltroTipo] = useState('');
+  const [form, setForm] = useState(null);
+  const cliente = (id) => estado.clientes.find((c) => c.id === id);
+  const producto = (id) => { const p = estado.productos.find((x) => x.id === id); return p ? `${p.nombre} · ${p.presentacion}` : ''; };
+  const filas = estado.compromisos.filter((k) => (!filtroEstado || k.estado === filtroEstado) && (!filtroTipo || k.tipo === filtroTipo))
+    .sort((x, y) => (fechaInicioCompromiso(x) ?? '').localeCompare(fechaInicioCompromiso(y) ?? ''));
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h2>Compromisos</h2>
-          <div className="subtitle">{cuenta('Pendiente')} pendientes</div>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={() => setVerFormulario(true)}>
-          <Plus size={16} /> Nuevo compromiso
-        </button>
-      </div>
-
-      {/* SYS-FR-041: porcentaje de cumplimiento */}
-      <ResumenCumplimiento compromisos={lista} />
-
-      <div className="tabs" role="tablist">
-        {FILTROS.map((f) => (
-          <button
-            key={f}
-            type="button"
-            role="tab"
-            aria-selected={filtro === f}
-            className={`tab-btn ${filtro === f ? 'active' : ''}`}
-            onClick={() => setFiltro(f)}
-          >
-            {f}<span className="count">{f === 'Todos' ? lista.length : cuenta(f)}</span>
-          </button>
-        ))}
-      </div>
-
+      <div className="page-head"><div><h2>Compromisos</h2><div className="subtitle">Lo que prometiste a tus clientes</div></div><Boton icono={Plus} onClick={() => setForm({})}>Nuevo compromiso</Boton></div>
+      <div className="kpi-grid"><ResumenCumplimiento compromisos={estado.compromisos} titulo="Cumplimiento general" /></div>
+      <div className="toolbar"><div className="toolbar-left" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <select aria-label="Estado" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}><option value="">Estado: todos</option>{ESTADOS_COMPROMISO.map((s) => <option key={s}>{s}</option>)}</select>
+        <select aria-label="Tipo" value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)}><option value="">Tipo: todos</option>{TIPOS_COMPROMISO.map((s) => <option key={s}>{s}</option>)}</select>
+      </div></div>
       <div className="card">
-        {visibles.length === 0 && <p>No hay compromisos con este estado.</p>}
-
-        {visibles.map((c) => {
-          const venceManana = c.estado === 'Pendiente' && c.fecha === fechaAviso;     // SYS-FR-040
-          const vencido = c.estado === 'Pendiente' && c.fecha < hoy;
-          return (
-            <div className="visit-card" key={c.id}>
-              <div className="vc-info">
-                <div className="vc-name">
-                  {nombreCliente(c.clienteId)} · {c.tipo}
-                </div>
-                <div className="vc-meta">
-                  {c.descripcion}
-                  {nombreProducto(c.productoId) ? ` · ${nombreProducto(c.productoId)}` : ''}
-                  {' · '}Para el {formatoFecha(c.fecha)}
-                  {c.seguimientoFecha ? ` · Seguimiento el ${formatoFecha(c.seguimientoFecha)}` : ''}
-                </div>
-                {c.observaciones && <div className="vc-meta">Obs.: {c.observaciones}</div>}
-              </div>
-
-              <div className="vc-actions">
-                {venceManana && <span className="pill pill-amarillo">Vence mañana</span>}
-                {vencido && <span className="pill pill-rojo">Fecha vencida</span>}
-                <span className={`pill ${COLOR_ESTADO[c.estado]}`}>{c.estado}</span>
-
-                {c.estado === 'Pendiente' ? (
-                  <>
-                    <button type="button" className="btn btn-sm btn-primary" onClick={() => cambiarEstado(c.id, 'Cumplido')}>
-                      Cumplido
-                    </button>
-                    <button type="button" className="btn btn-sm btn-danger" onClick={() => cambiarEstado(c.id, 'Incumplido')}>
-                      Incumplido
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" className="btn btn-sm btn-outline" onClick={() => cambiarEstado(c.id, 'Pendiente')}>
-                    Reabrir
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
+        <Tabla etiqueta="Compromisos" filas={filas} mensajeVacio="No hay compromisos con esos filtros." columnas={[
+          { clave: 'clienteId', titulo: 'Cliente', render: (k) => (cliente(k.clienteId)?.anonimizadoEn ? 'Cliente anonimizado' : <Link to={`/clientes/${k.clienteId}`}>{cliente(k.clienteId)?.nombre}</Link>) },
+          { clave: 'tipo', titulo: 'Tipo', render: (k) => <><strong>{k.tipo}</strong>{k.productoId && <div className="vc-meta">{producto(k.productoId)}</div>}</> },
+          { clave: 'descripcion', titulo: 'Descripción', render: (k) => k.descripcion || <span className="vc-meta">(texto eliminado)</span> },
+          { clave: 'fecha', titulo: 'Para', render: (k) => (k.fecha ? formatearFecha(k.fecha) : `Semana ${k.semana} de ${k.anio}`) },
+          { clave: 'estado', titulo: 'Estado', render: (k) => (
+            <select aria-label="Estado del compromiso" value={k.estado} onChange={(e) => { a.cambiarEstadoCompromiso({ id: k.id, estado: e.target.value }); mostrarToast.exito(`Compromiso ${e.target.value.toLowerCase()}`); }}>{ESTADOS_COMPROMISO.map((s) => <option key={s}>{s}</option>)}</select>) },
+          { clave: 'acc', titulo: '', render: (k) => <button type="button" className="icon-btn" aria-label="Editar compromiso" onClick={() => setForm({ compromiso: k })}><Pencil size={15} /></button> },
+        ]} />
       </div>
-
-      {verFormulario && (
-        <Modal titulo="Nuevo compromiso" onCerrar={() => setVerFormulario(false)}>
-          <FormularioCompromiso onGuardar={guardar} onCancelar={() => setVerFormulario(false)} />
-        </Modal>
-      )}
+      {form && <FormularioCompromiso compromiso={form.compromiso} onCerrar={() => setForm(null)} />}
     </>
   );
 }
